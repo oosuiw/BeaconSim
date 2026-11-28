@@ -156,9 +156,21 @@ class Pandar40P:
             if not hasattr(self, 'ring_gain'):
                 self.ring_gain = np.exp(self.rng.normal(0, 0.08, self.n_lasers))
             inten = inten * self.ring_gain[idx % self.n_lasers]
+            iv = float(self.cfg.get('intensity_var', 0.0))         # 센서·도로 개체차 0~1 (실기 bag 7개 분포를 덮도록)
             if not hasattr(self, 'paint_gain'):                        # 도로마다 도색 상태가 다름 (오래된 ~ 새 도색)
-                self.paint_gain = float(np.exp(self.rng.normal(0.15, 0.3)))
-            lane = np.isin(eid // ID_SCALE, [CLASS['lane_white'], CLASS['lane_yellow']])
+                self.paint_gain = float(np.exp(self.rng.normal(0.15 + 0.6 * iv, 0.3 + 0.3 * iv)))
+                self.road_gain = float(np.exp(self.rng.normal(0, 0.15 * iv)))
+                # 노면 밝기 거리 곡선: 2·8·15·22·30·46 m 마디마다 log 이득 N(0, 0.45·iv) (실기: 20 m 까지 평평하다 뚝 떨어지는 센서도 있음)
+                self.road_knots = np.array([2.0, 8.0, 15.0, 22.0, 30.0, 46.0])
+                base = np.array([-0.1, -0.1, 0.45, 0.1, -0.45, -0.7])   # 실기 bag 7개 중앙값 (7 / 6 / 2 / 1)에 맞춘 기본 곡선
+                self.road_logg = base + self.rng.normal(0, 0.45 * iv, len(self.road_knots))
+            cls_ = eid // ID_SCALE
+            lane = np.isin(cls_, [CLASS['lane_white'], CLASS['lane_yellow']])
+            if iv >= 0:                                                 # 도색 점마다 꼬리 (아주 밝은 새 도색 점) + 노면 거리 곡선
+                inten = np.where(lane, inten * np.exp(self.rng.normal(0, 0.5 * iv, len(inten))), inten)
+                road = cls_ == CLASS['road']
+                g = self.road_gain * np.exp(np.interp(d, self.road_knots, self.road_logg))
+                inten = np.where(road, inten * g, inten)
             inten = np.clip(np.where(lane, inten * self.paint_gain, inten), 0, 255)
         dn = d + self.rng.normal(0, self.cfg['range_noise_std'], len(d))
         xyz = xyz * (dn / np.maximum(d, 1e-6))[:, None]

@@ -237,6 +237,10 @@ def build_static(m: RoadModel):
     g = _gutter(m)
     if g is not None:
         parts.append(g)
+    parts += _studs(m) or []
+    nw = _noise_walls(m)
+    if nw is not None:
+        parts.append(nw)
 
     # 조명주 (양쪽 50m 간격, 터널 밖)
     mb = MeshBuilder(m)
@@ -446,6 +450,49 @@ def _road_patches(m: RoadModel):
         c = tuple(float(np.clip(x * col, 0, 1)) for x in COLOR['road'])
         out.append(mb.build(f'road_patch_{int(gain * 10)}_{int(col * 10)}', 'road', color=c, retro=RETRO['road'] * gain))
     return out
+
+
+def _studs(m: RoadModel):
+    """도로표지병: 선 위 작은 재귀반사 돌기 (0.1 × 0.12 × 0.02 m). 라벨 sign → 라이다 밝기 60~150 (실기 노면 최상위 밝기 점)"""
+    p = m.params
+    dens = float(getattr(p, 'studs', 0.0))
+    if dens <= 0:
+        return None
+    rng = np.random.default_rng(p.seed * 13 + 5)
+    out = {}
+    for side in (-1, 1):
+        for ln in m.lines():
+            if ln.kind == 'road_border' or rng.random() > dens:
+                continue
+            col = (0.95, 0.78, 0.15) if ln.kind == 'yellow_solid' else (0.92, 0.92, 0.90)
+            mb = out.setdefault(col, MeshBuilder(m))
+            gap = float(rng.uniform(4.0, 20.0))
+            for s in np.arange(rng.uniform(0, gap), m.length, gap):
+                if m.in_tunnel(s, margin=-5) and rng.random() < 0.5:
+                    continue
+                mb.box_at(float(s), side * ln.offset, (-0.05, -0.06, 0.0), (0.05, 0.06, 0.02))
+    return [mb.build('stud', 'sign', color=c, retro=0.9) for c, mb in out.items()] or None
+
+
+def _noise_walls(m: RoadModel):
+    """방음벽: 바깥쪽 구간 (100~600 m), 높이 3~7 m, 가드레일·방호벽 1.2 m 뒤. 라벨 barrier"""
+    p = m.params
+    frac = float(getattr(p, 'noise_wall', 0.0))
+    if frac <= 0:
+        return None
+    rng = np.random.default_rng(p.seed * 17 + 3)
+    mb = MeshBuilder(m)
+    for side in (-1, 1):
+        s = float(rng.uniform(0, 300))
+        while s < m.length:
+            L = float(rng.uniform(100, 600))
+            if rng.random() < frac:
+                h = float(rng.uniform(3.0, 7.0))
+                tw = side * (m.guardrail_t + 1.2)
+                for a, b in _open_intervals(s, min(s + L, m.length), [(x0 - 10, x1 + 10) for x0, x1 in m.tunnels]):
+                    mb.sweep(a, b, [(tw - 0.08, 0.0), (tw + 0.08, 0.0), (tw + 0.08, h), (tw - 0.08, h)], closed=True)
+            s += L
+    return mb.build('noise_wall', 'barrier') if mb.v else None
 
 
 def _side_ground(m: RoadModel, s, side, d):

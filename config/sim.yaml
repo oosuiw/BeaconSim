@@ -26,6 +26,8 @@ map:
   roughness: 0.5          # 노면 굴곡 0~1 (ISO 8608, 0.5 ≈ A급 = 고속도로 대표)
   rut_depth: 0.008        # 바퀴 자국 깊이 [m]
   patches: 0.3            # 보수 패치 밀도 0~1
+  studs: 0.3              # 도로표지병: 선마다 설치될 확률 0~1
+  noise_wall: 0.2         # 방음벽: 바깥쪽 구간 비율 0~1
 
 # 2차 사고 예방 시나리오 (traffic.ScenarioParams). 비콘은 사고 차량 후미에 역방향으로 '배치'만 되고,
 # 이동은 상위 제어기가 /cmd_vel 로 한다.
@@ -199,6 +201,7 @@ pandar40p:
   range_noise_std: 0.02
   azimuth_resolution_deg: 0.2
   intensity_model: hesai_v1   # 실기 bag 측정에 맞춘 클래스별 밝기 (노면·도색·배리어). 빼면 예전 단순 모델
+  intensity_var: 0.5      # 센서·도로 개체차 0~1: 맵마다 노면 밝기·거리 감쇠 모양, 도색 밝기 꼬리
 
 tele15:
   enabled: true

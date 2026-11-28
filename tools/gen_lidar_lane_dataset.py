@@ -110,6 +110,8 @@ def rand_cfg(base, rng, seed):
              roughness=float(rng.uniform(0.2, 1.3)), rut_depth=float(rng.uniform(0.0, 0.025)),
              patches=float(rng.uniform(0.0, 1.0)),
              inner_line=str(rng.choice(['yellow', 'white'], p=[0.75, 0.25])),
+             studs=float(rng.choice([0.0, rng.uniform(0.2, 1.0)], p=[0.3, 0.7])),
+             noise_wall=float(rng.choice([0.0, rng.uniform(0.1, 0.8)], p=[0.4, 0.6])),
              line_width=float(rng.uniform(0.12, 0.2)), dash_len=float(rng.choice([8.0, 10.0])),
              dash_gap=float(rng.choice([8.0, 10.0, 12.0])))
     w = str(rng.choice(['clear', 'rain', 'fog', 'snow'], p=[0.55, 0.2, 0.15, 0.1]))
@@ -119,6 +121,7 @@ def rand_cfg(base, rng, seed):
     cfg['scenario'].update(seed=int(seed), accident_type='random', pedestrians=-1)
     cfg['tele15']['enabled'] = False
     cfg['pandar40p']['range_noise_std'] = float(rng.uniform(0.01, 0.04))     # 센서 개체차
+    cfg['pandar40p']['intensity_var'] = float(rng.uniform(0.3, 1.2))          # 노면 밝기·감쇠 모양, 도색 밝기 꼬리
     cfg['ars408']['enabled'] = False
     return cfg
 

@@ -88,6 +88,7 @@ def tabs(be, mode=None, start=False):
             _f('map.roughness', '노면 굴곡', 0, 1, tip='ISO 8608 노면 거칠기. 0.5 ≈ A급(고속도로 대표), 1 = B급 상한 (높이 RMS 약 4 / 9 mm)'),
             _f('map.rut_depth', '바퀴 자국 깊이', 0, 0.03, '%.3f m', 0.001, tip='소성변형: 바깥 차로 기준, 안쪽 차로는 0.6배'),
             _f('map.patches', '보수 패치', 0, 1, tip='사각형 덧씌움: 높이 ±1 cm, 색·라이다 밝기가 주변과 다름'),
+            _f('map.studs', '도로표지병', 0, 1, tip='선마다 설치될 확률. 간격 4~20 m 재귀반사 돌기 → 라이다에 아주 밝은 점'),
             dict(t='note', text='굴곡·패치가 있으면 노면 메시가 촘촘해져 맵 생성이 몇 초 더 걸림')]),
         _card('도로변', 'road', [
             dict(t='choice', k='map.outer_rail', label='바깥 방호시설',
@@ -98,6 +99,7 @@ def tabs(be, mode=None, start=False):
             _f('map.gutter_med_w', '측구 폭 (중앙분리대)', 0, 0.6, '%.2f m', 0.05),
             _f('map.curb_h', '연석 높이 (가드레일 구간)', 0, 0.2, '%.2f m', 0.01),
             _f('map.roadside_clutter', '도로 밖 덤불', 0, 1, tip='포장 끝 바깥 수풀·덤불 밀도 (라이다 잡물)'),
+            _f('map.noise_wall', '방음벽', 0, 1, tip='바깥쪽 구간 비율. 높이 3~7 m, 가드레일 뒤'),
             _f('map.grade_max', '최대 종단 경사', 0, 0.06, '%.3f', 0.005, tip='0 = 설계속도 기본값')]),
         dict(t='button', label='맵 재생성  (G)', icon=I['map'], action='regen_map', primary=True),
         _card('현재 맵', 'info', [dict(t='info', id='map')], 'muted'),

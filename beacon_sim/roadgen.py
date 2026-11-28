@@ -60,6 +60,8 @@ class RoadParams:
     roughness: float = 0.0           # 노면 굴곡 0~1: ISO 8608 변위 PSD Gd(0.1 c/m) = 4·32^값 ×1e-6 m³ (0.5 ≈ A급 = 고속도로 대표, 1 = B급 상한)
     rut_depth: float = 0.0           # 바퀴 자국 소성변형 깊이 [m] (바깥 차로 기준, 안쪽 차로는 0.6배. 국내 보수 기준 근처 0.01~0.02)
     patches: float = 0.0             # 보수 패치 밀도 0~1 (사각형 덧씌움: 높이 ±1 cm, 색·라이다 밝기가 주변과 다름)
+    studs: float = 0.0               # 도로표지병 0~1: 선마다 설치될 확률 (간격 4~20 m, 높이 2 cm 재귀반사 → 라이다에 아주 밝은 점)
+    noise_wall: float = 0.0          # 방음벽 0~1: 바깥쪽 구간 비율 (높이 3~7 m, 가드레일 뒤)
     barrier_half: float = 0.3
     line_width: float = 0.15
     dash_len: float = 10.0           # 백색 점선 도색 길이
