@@ -1155,6 +1155,9 @@ def main():
     ap.add_argument('--shot-tab', type=int, default=None, help='테스트용: 캡처 전에 고를 사이드바 탭 번호 (0~5)')
     ap.add_argument('--shot-help', action='store_true', help='테스트용: 도움말 창을 연 상태로 캡처')
     ap.add_argument('--shot-orbit', default=None, help='테스트용: 캡처 시점 "거리,피치°,방향°" (비콘 기준)')
+    ap.add_argument('--shot-clean', default=None, help='캡처 때 숨기기: all (UI·표시) | ui (UI 만)')
+    ap.add_argument('--shot-show', default=None, help='캡처 때 켤 표시 "pandar,tele,radar"')
+    ap.add_argument('--shot-burst', default=None, help='여러 장 캡처 "장수,간격초" (파일명 _000 …)')
     ap.add_argument('--spawn-at', type=float, default=None, help='테스트용: 심 시각 이 초에 수동 스폰 버튼을 한 번 누름 (개발 모드)')
     ap.add_argument('--selftest', default=None, help='테스트용: UI 자체 시험 (입력 주입) 후 결과 화면을 이 폴더에 저장하고 종료')
     a = ap.parse_args()
@@ -1175,6 +1178,12 @@ def main():
     extra = [f'--shot={os.path.abspath(a.shot)}', f'--shot-delay={a.shot_delay}'] if a.shot else []
     if a.shot and a.shot_orbit:
         extra.append(f'--shot-orbit={a.shot_orbit}')
+    if a.shot and a.shot_clean:
+        extra.append(f'--shot-clean={a.shot_clean}')
+    if a.shot and a.shot_show:
+        extra.append(f'--shot-show={a.shot_show}')
+    if a.shot and a.shot_burst:
+        extra.append(f'--shot-burst={a.shot_burst}')
     if a.shot and a.shot_tab is not None:
         extra.append(f'--shot-tab={a.shot_tab}')
     if a.shot and a.shot_help:

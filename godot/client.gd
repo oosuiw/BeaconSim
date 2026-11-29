@@ -108,6 +108,7 @@ var world_loading := false
 var defer_frames := 0
 var shot_path := ""
 var shot_at := -1.0
+var shot_clean := ""                       # README 캡처: "all" = UI·표시(레이어 4) 숨김, "ui" = UI 만 숨김
 var perf_t := 0.0
 
 # ================================================================== 시작
@@ -1048,7 +1049,7 @@ func _process(dt: float) -> void:
 	var tgt: Vector3 = orbit["target"]
 	main_cam.look_at_from_position(tgt + dir * float(orbit["dist"]), tgt, Vector3.UP)
 	var in_tun: bool = st.get("in_tunnel", false) and show["auto_roof"]
-	var mask := 1 | 4
+	var mask := 1 | (0 if shot_clean == "all" else 4)
 	if not in_tun:
 		mask |= (2 if show["tunnel"] else 0) | (8 if show["terrain"] else 0)
 	mask |= (16 if show["vehicles"] else 0) | (32 if show["robot"] else 0)
@@ -1098,11 +1099,55 @@ func _process(dt: float) -> void:
 				orbit["pitch"] = deg_to_rad(float(o[1]))
 				orbit["yaw"] = atan2(fwd.z, -fwd.x) + deg_to_rad(float(o[2]))
 				await get_tree().create_timer(0.6).timeout
+			if args.has("shot-show"):             # 캡처 때 켤 표시 (쉼표: pandar,tele,radar …)
+				for k in str(args["shot-show"]).split(","):
+					show[k] = true
+				await get_tree().create_timer(1.5).timeout
+			if args.has("shot-clean"):
+				shot_clean = str(args["shot-clean"])
+				ui.visible = false
 			await get_tree().create_timer(0.5).timeout
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png(path)
+			if args.has("shot-burst"):            # 프레임 N 장, 간격 초: path 의 .png 앞에 _000 … , 비콘 화면 영역은 .json
+				var b: PackedStringArray = str(args["shot-burst"]).split(",")
+				var boxes := []
+				for i in range(int(b[0])):
+					await RenderingServer.frame_post_draw
+					get_viewport().get_texture().get_image().save_png(path.replace(".png", "_%03d.png" % i))
+					boxes.append(_robot_box())
+					await get_tree().create_timer(float(b[1])).timeout
+				var f := FileAccess.open(path.replace(".png", ".json"), FileAccess.WRITE)
+				f.store_string(JSON.stringify(boxes))
+				f.close()
+			else:
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(path)
+				var f := FileAccess.open(path.replace(".png", ".json"), FileAccess.WRITE)
+				f.store_string(JSON.stringify([_robot_box()]))
+				f.close()
 			_send({"type": "quit"})
 			get_tree().quit()
+
+## 비콘(로봇 메시) 이 화면에 차지하는 사각형 [x0, y0, x1, y1] (화소), 안 보이면 []
+func _robot_box() -> Array:
+	if world == null or world.robot == null:
+		return []
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	var n := 0
+	for mi in world.robot.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if not m.is_visible_in_tree():
+			continue
+		var bb: AABB = m.get_aabb()
+		for k in range(8):
+			var wp: Vector3 = m.global_transform * bb.get_endpoint(k)
+			if main_cam.is_position_behind(wp):
+				continue
+			var sp := main_cam.unproject_position(wp)
+			lo = lo.min(sp)
+			hi = hi.max(sp)
+			n += 1
+	return [] if n == 0 else [lo.x, lo.y, hi.x, hi.y]
 
 ## 사이드바 오른쪽 영역 기준으로 재생 바 가운데 정렬, 패널이 사이드바를 가리지 않게
 func _layout() -> void:
