@@ -82,14 +82,20 @@ static func tlog(what: String, t0: int) -> int:
 	return t
 
 func build(scene_json: String) -> void:
-	load_scene(scene_json)
+	await load_scene(scene_json)
 
-## 장면 불러오기. 반환: 정적 부분을 재사용했으면 true
+## 장면 불러오기 (await). 반환: 정적 부분을 재사용했으면 true
 func load_scene(scene_json: String) -> bool:
 	var t := Time.get_ticks_msec()
 	info = JSON.parse_string(FileAccess.get_file_as_string(scene_json))
 	var sid: String = str(info.get("static_id", ""))
 	var reuse := static_root != null and sid != "" and sid == static_id
+	var paths := [str(info["vehicles_glb"])]
+	if not reuse:
+		paths.append(str(info["static_glb"]))
+	if is_inside_tree():                     # 무거운 glb 읽기는 작업 스레드에서 (그동안 화면은 계속 그려짐)
+		await preload_glbs(paths)
+		t = tlog("glb 읽기(스레드)", t)
 	if not reuse:
 		if static_root:
 			remove_child(static_root)
@@ -101,6 +107,8 @@ func load_scene(scene_json: String) -> bool:
 		_build_static_lights(info)
 		static_id = sid
 		t = tlog("정적 장면(glb)", t)
+		if is_inside_tree():
+			await get_tree().process_frame          # 메인 스레드 일을 여러 프레임으로 나눔 (로딩 표시가 끊기지 않게)
 	if dyn:
 		remove_child(dyn)
 		dyn.queue_free()
@@ -117,7 +125,9 @@ func load_scene(scene_json: String) -> bool:
 	for sm in static_meshes:                 # 노면 젖음 등 환경에 따라 재질만 바꿈
 		(sm[0] as MeshInstance3D).material_override = _mat(sm[1], sm[2], wet)
 	t = tlog("재질", t)
-	_load_vehicles(str(info["vehicles_glb"]))
+	if is_inside_tree():
+		await get_tree().process_frame
+	await _load_vehicles(str(info["vehicles_glb"]))
 	t = tlog("차량", t)
 	_build_env(info["env"])
 	_build_lights(info)
@@ -263,7 +273,35 @@ func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 			m.emission_energy_multiplier = 0.15
 	return m
 
-static func _gltf(path: String) -> Node:
+## 백그라운드 스레드에서 미리 읽은 glb (경로 → 노드). 메인 스레드가 멈추지 않게 (로딩 표시가 계속 움직임)
+var _pre := {}
+var _pre_lock := Mutex.new()
+
+func _gltf(path: String) -> Node:
+	_pre_lock.lock()
+	var n = _pre.get(path)
+	_pre.erase(path)
+	_pre_lock.unlock()
+	if n != null:
+		return n
+	return _gltf_raw(path)
+
+## glb 여러 개를 작업 스레드에서 읽고(파싱·메시·노드 생성 — 장면 트리 밖이라 안전), 끝날 때까지 프레임을 넘기며 기다림
+func preload_glbs(paths: Array) -> void:
+	var ids: Array = []
+	for p in paths:
+		var pp: String = p
+		ids.append(WorkerThreadPool.add_task(func():
+			var node := _gltf_raw(pp)
+			_pre_lock.lock()
+			_pre[pp] = node
+			_pre_lock.unlock()))
+	for id in ids:
+		while not WorkerThreadPool.is_task_completed(id):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(id)
+
+static func _gltf_raw(path: String) -> Node:
 	var doc := GLTFDocument.new()
 	var st := GLTFState.new()
 	var err := doc.append_from_file(path, st)
@@ -313,6 +351,8 @@ func _load_vehicles(path: String) -> void:
 		var v := _make_vehicle(int(info["slots"][i]), info["slot_colors"][i], false, false, stl)
 		v.visible = false
 		slots.append(v)
+		if i % 40 == 39 and is_inside_tree():        # 차량 슬롯 40대마다 한 프레임 (한 번에 만들면 약 0.1 s 멈춤)
+			await get_tree().process_frame
 	for a in info["accident"]:
 		var v := _make_vehicle(int(a["proto"]), a["color"], true, bool(a.get("ped", false)), a.get("style", [0, 0.035]))
 		v.transform = xf(a["T"])

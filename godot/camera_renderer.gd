@@ -30,7 +30,7 @@ func start(args: Dictionary) -> void:
 		Engine.max_fps = 60
 	world = BeaconWorld.new()
 	add_child(world)
-	world.build(args.get("scene", ""))
+	await world.build(args.get("scene", ""))
 	_build_viewport(hidden)
 	rain = world.make_weather()
 	udp.bind(port, "127.0.0.1")

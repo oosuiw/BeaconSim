@@ -386,9 +386,10 @@ class PageDots extends Control:
 	var n := 3
 	var cur := 0
 	var shown := 0.0
+	const GAP := 22.0
 	func _init(count := 3) -> void:
 		n = count
-		custom_minimum_size = Vector2(16 * count + 16, 12)
+		custom_minimum_size = Vector2(GAP * count + 16, 14)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func set_page(i: int) -> void:
 		cur = i
@@ -397,13 +398,16 @@ class PageDots extends Control:
 			shown = move_toward(shown, cur, dt * (40.0 if K.reduce_motion else 6.0))
 			queue_redraw()
 	func _draw() -> void:
-		var x0 := (size.x - 16 * n) / 2.0
-		for i in range(n):
-			draw_circle(Vector2(x0 + 16 * i + 8, size.y / 2), 3.5, Color(K.MUTED, 0.5))
-		var x := x0 + 16 * shown + 8
-		draw_rect(Rect2(x - 9, size.y / 2 - 3.5, 18, 7), K.ACCENT)
-		draw_circle(Vector2(x - 9, size.y / 2), 3.5, K.ACCENT)
-		draw_circle(Vector2(x + 9, size.y / 2), 3.5, K.ACCENT)
+		var x0 := (size.x - GAP * n) / 2.0 + GAP / 2.0
+		var y := size.y / 2.0
+		for i in range(n):                            # 지금 페이지 자리는 막대가 덮으므로 점을 그리지 않음
+			if absf(i - shown) > 0.5:
+				draw_circle(Vector2(x0 + GAP * i, y), 3.5, Color(K.MUTED, 0.55))
+		var x := x0 + GAP * shown
+		var hw := 6.0                                 # 막대 = 가운데 길이 12 + 양 끝 반원 (점 간격 22 안)
+		draw_rect(Rect2(x - hw, y - 3.5, hw * 2, 7), K.ACCENT)
+		draw_circle(Vector2(x - hw, y), 3.5, K.ACCENT)
+		draw_circle(Vector2(x + hw, y), 3.5, K.ACCENT)
 
 ## 미끄러지는 선택 표시: 형제 버튼들 뒤에서 선택된 버튼 자리로 움직이는 둥근 판 (세그먼트·탭)
 class Slider_ extends Panel:

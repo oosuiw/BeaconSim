@@ -314,9 +314,9 @@ func _pal_run(cmd: Callable) -> void:
 
 # ------------------------------------------------------------------ 처음 사용 안내 (3 쪽)
 const ONB := [
-	[K.I_HOUSE, "1. 모드 고르기", "시작 화면에서 개발(자유 조작) · 시험(합격 기준으로 채점) · 회귀(저장한 시나리오 일괄 실행) 중 하나를 고릅니다.\n언제든 왼쪽 위 집 아이콘으로 돌아갈 수 있어요."],
-	[K.I_SLIDERS, "2. 조건 바꾸기", "왼쪽 탭(맵 · 시나리오 · 교통 · 환경)에서 조건을 바꿉니다. 재시작해야 반영되는 항목은 이름 앞 ● 와 탭 배지로 보이고,\n위쪽 '적용 (재시작)' 으로 한 번에 반영합니다. 설정 이름은 Ctrl+F 로 찾고, 항목을 우클릭하면 기본값·즐겨찾기."],
-	[K.I_PLAY, "3. 실행하고 보기", "Space 일시정지, R 재시작, G 맵 재생성, N 수동 스폰. Ctrl+K 로 모든 명령을 찾아 실행할 수 있어요.\n결과는 오른쪽 대시보드 · 아래 카메라 창 · 위쪽 알림으로 보입니다. 단축키 전체는 F1."],
+	[K.I_HOUSE, "1. 모드 고르기", "시작 화면에서 개발(자유 조작) · 시험(합격 기준으로 채점) · 회귀(저장한 시나리오 일괄 실행) 중 하나를 고릅니다. 언제든 왼쪽 위 집 아이콘으로 돌아갈 수 있어요."],
+	[K.I_SLIDERS, "2. 조건 바꾸기", "왼쪽 탭(맵 · 시나리오 · 교통 · 환경)에서 조건을 바꿉니다. 재시작해야 반영되는 항목은 이름 앞 ● 와 탭 배지로 보이고, 위쪽 '적용 (재시작)' 으로 한 번에 반영합니다. 설정 이름은 Ctrl+F 로 찾고, 항목을 우클릭하면 기본값·즐겨찾기."],
+	[K.I_PLAY, "3. 실행하고 보기", "Space 일시정지, R 재시작, G 맵 재생성, N 수동 스폰. Ctrl+K 로 모든 명령을 찾아 실행할 수 있어요. 결과는 오른쪽 대시보드 · 아래 카메라 창 · 위쪽 알림으로 보입니다. 단축키 전체는 F1."],
 ]
 
 func _build_onboarding() -> void:
@@ -334,7 +334,7 @@ func _build_onboarding() -> void:
 	onb.add_child(cc)
 	var pc := PanelContainer.new()
 	pc.add_theme_stylebox_override("panel", K.panel_style(K.BG1, 16, 24, K.BORDER))
-	pc.custom_minimum_size = Vector2(640, 300)
+	pc.custom_minimum_size = Vector2(640, 0)
 	K.eat_mouse(pc)
 	cc.add_child(pc)
 	var v := VBoxContainer.new()
@@ -342,9 +342,10 @@ func _build_onboarding() -> void:
 	pc.add_child(v)
 	onb_body = VBoxContainer.new()
 	onb_body.add_theme_constant_override("separation", 10)
-	onb_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	onb_body.custom_minimum_size = Vector2(0, 120)      # 쪽마다 글 길이가 달라도 상자 크기는 같게
 	v.add_child(onb_body)
 	onb_dots = FX.PageDots.new(ONB.size())
+	onb_dots.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(onb_dots)
 	var h := HBoxContainer.new()
 	v.add_child(h)

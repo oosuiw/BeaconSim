@@ -103,6 +103,7 @@ var quick_box: HFlowContainer
 var quick_sig := ""
 var last_counts := {}
 var world_deferred := false
+var world_loading := false
 var defer_frames := 0
 var shot_path := ""
 var shot_at := -1.0
@@ -186,6 +187,8 @@ func _net() -> void:
 	if defer_frames > 0:              # 장면 읽기 전에 '화면' 단계와 막을 먼저 그리게 몇 프레임 기다림
 		defer_frames -= 1
 		return
+	if world_loading:                 # 새 장면을 작업 스레드에서 읽는 중: 메시지는 쌓아 두고 화면만 그림
+		return
 	var off := 0
 	var latest_state := {}
 	var latest_bin := PackedByteArray()
@@ -214,6 +217,8 @@ func _net() -> void:
 		else:
 			if msg["type"] == "world":
 				world_deferred = false
+				_handle(msg, bin)
+				break                       # 이 뒤 메시지는 새 장면이 준비된 뒤에
 			_handle(msg, bin)
 		if BeaconWorld.perf and Time.get_ticks_msec() - t_h > 50:
 			print("SLOW handle %s %d ms" % [msg["type"], Time.get_ticks_msec() - t_h])
@@ -389,7 +394,9 @@ func _on_world(m: Dictionary, bin: PackedByteArray) -> void:
 	if world == null:
 		world = BeaconWorld.new()
 		add_child(world)
-	var reused: bool = world.load_scene(m["scene"])          # 같은 맵이면 도로·지형은 그대로 두고 차량·환경만 새로
+	world_loading = true                                   # 읽는 동안 다른 메시지는 미뤄 둠 (새 장면이 준비된 뒤 처리)
+	var reused: bool = await world.load_scene(m["scene"])    # 같은 맵이면 도로·지형은 그대로 두고 차량·환경만 새로
+	world_loading = false
 	if BeaconWorld.perf:
 		print("WORLD 정적 장면 재사용 ", reused)
 	world_seq = int(m["seq"])
