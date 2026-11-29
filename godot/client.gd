@@ -11,7 +11,8 @@ const ResultDialog = preload("res://result_dialog.gd")
 const FX = preload("res://fx.gd")
 const UX = preload("res://ux.gd")
 
-const SENSOR_MASK := 1 | 2 | 8 | 16 | 32      # 센서 카메라: 오버레이(4) 빼고 전부
+const SENSOR_MASK := 1 | 2 | 8 | 16           # 센서 카메라: 오버레이(4)·비콘 자신(32) 빼고 전부
+	# (비콘 몸체는 실제 카메라 시야 밖 — 센서타워 자세와 카메라가 한 프레임 어긋나면 몸체 안쪽이 찍히던 것 방지)
 const VIEW_KEYS := ["pandar", "tele", "radar", "radar_fov", "gnss", "camera", "labels", "vehicles", "scc", "robot",
 	"markers", "lanelet", "terrain", "tunnel", "auto_roof", "env_view", "legend"]
 

@@ -333,8 +333,7 @@ func _load_static(path: String) -> void:
 				mi.layers = 8
 	robot = root.find_child("robot", false, false)
 	if robot:
-		set_layers(robot, 32)
-		add_label_copies(robot, "robot")
+		set_layers(robot, 32)                 # 비콘 자신은 카메라 영상·라벨에서 뺌 (실제 카메라 시야 밖, 라벨 복제본 없음)
 
 func _load_vehicles(path: String) -> void:
 	var root := _gltf(path)
