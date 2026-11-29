@@ -220,6 +220,8 @@ def tabs(be, mode=None, start=False):
         _b('cam.enabled', '켜기 (끄면 렌더 그대로)'),
         _f('cam.ae_target_min', '자동 노출 목표 최소', 0.1, 0.6, '%.2f', 0.01),
         _f('cam.ae_target_max', '자동 노출 목표 최대', 0.1, 0.6, '%.2f', 0.01),
+        _f('cam.ae_floor_min', '노출 하한 최소 (낮 밝기)', 0.3, 1.0, '%.2f', 0.01),
+        _f('cam.ae_floor_max', '노출 하한 최대', 0.3, 1.0, '%.2f', 0.01),
         _f('cam.gain_max_min', '노출 상한 최소 (밤 밝기)', 0.3, 4.0, '%.1f', 0.1),
         _f('cam.gain_max_max', '노출 상한 최대', 0.3, 4.0, '%.1f', 0.1),
         _f('cam.awb_min', '화이트밸런스 보정 최소', 0, 1),

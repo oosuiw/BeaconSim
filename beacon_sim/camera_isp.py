@@ -17,6 +17,8 @@ class CamIspParams:
     ae_target_min: float = 0.25      # 자동 노출 목표 (출력 sRGB 평균, 0~1) 범위
     ae_target_max: float = 0.40
     ae_speed: float = 0.25           # 프레임마다 목표로 다가가는 비율 (log 노출)
+    ae_floor_min: float = 0.75       # 노출 하한 (렌더 기준 배율) 범위: 밝은 낮에 화면을 이보다 더 어둡게 깎지 않음
+    ae_floor_max: float = 0.95       #   → 낮 카메라 영상은 화면(렌더)과 비슷하거나 아주 조금 어두움
     gain_max_min: float = 0.7        # 노출+게인 상한 (렌더 기준 배율) — 밤에 더 밝게 못 함 (실기 밤 ROI 평균 약 20)
     gain_max_max: float = 1.8
     awb_min: float = 0.3             # 자동 화이트밸런스 보정 강도 (0 안 함 ~ 1 완전 회색)
@@ -64,6 +66,7 @@ class CameraISP:
         u = lambda a, b: float(r.uniform(min(a, b), max(a, b)))     # noqa: E731
         self.ae_target = u(p.ae_target_min, p.ae_target_max)
         self.gain_max = u(p.gain_max_min, p.gain_max_max)
+        self.ae_floor = min(u(p.ae_floor_min, p.ae_floor_max), self.gain_max)
         self.awb = u(p.awb_min, p.awb_max)
         self.bias = np.exp(r.normal(0, p.wb_bias, 3))
         self.sat = u(p.sat_min, p.sat_max)
@@ -76,7 +79,7 @@ class CameraISP:
 
     def state(self):
         return {'gain': round(float(self.gain or 1.0), 3), 'wb': [round(float(x), 3) for x in (self.wb if self.wb is not None else np.ones(3))],
-                'ae_target': round(self.ae_target, 3), 'awb': round(self.awb, 2), 'sat': round(self.sat, 2),
+                'ae_target': round(self.ae_target, 3), 'ae_floor': round(self.ae_floor, 2), 'awb': round(self.awb, 2), 'sat': round(self.sat, 2),
                 'contrast': round(self.contrast, 2), 'blur': round(self.blur, 2), 'vignette': round(self.vignette, 2)}
 
     _LUT_IN = ((np.arange(256) / 255.0) ** 2).astype(np.float32)     # 선형화 (감마 2 근사: 출력은 sqrt — 빠름)
@@ -95,7 +98,7 @@ class CameraISP:
         w = np.linspace(0.6, 1.4, lum.shape[0])[:, None] * (1.0 - 0.5 * np.abs(np.linspace(-1, 1, lum.shape[1])))[None, :]
         mean_lin = float((lum * w).sum() / w.sum()) + 1e-4
         target_lin = self.ae_target ** 2
-        want = float(np.clip(target_lin / mean_lin, 0.05, self.gain_max))
+        want = float(np.clip(target_lin / mean_lin, self.ae_floor, self.gain_max))
         self.gain = want if self.gain is None else float(np.exp(np.log(self.gain) + p.ae_speed * (np.log(want) - np.log(self.gain))))
         ok = (sm.max(-1) < 0.9 / max(self.gain, 1e-3)) & (sm.mean(-1) > 0.002 / max(self.gain, 1e-3))
         m = sm[ok].mean(0) if ok.sum() > 30 else np.ones(3, np.float32)

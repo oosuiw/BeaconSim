@@ -85,6 +85,7 @@ class Collector(Node):
         self.v = 0.0
         self.state = None          # (lateral e, heading of road rel. robot psi, lane width)
         self.k, self.last_save = 0, None
+        self.last_img = None                    # 마지막 영상 수신 시각 (시뮬레이터가 죽으면 끊김)
         self.t0 = time.time()
         # 헤딩 편차: 출발 때 50% 확률로 ±(5~30)° 틀어진 채 시작 → 수 초에 걸쳐 바로잡음
         self.bias = float(self.rng.uniform(5, 30) * self.rng.choice([-1, 1])) if self.rng.random() < 0.5 else 0.0
@@ -130,6 +131,7 @@ class Collector(Node):
             self.state = (e, math.atan(c[0]), w, time.time())
 
     def on_img(self, m):
+        self.last_img = time.time()
         img = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.width, 3)
         if m.encoding == 'rgb8':
             img = img[..., ::-1]
@@ -298,6 +300,9 @@ def main():
     t0 = time.time()
     while rclpy.ok() and n.k < a.n and time.time() - t0 < a.timeout:
         rclpy.spin_once(n, timeout_sec=0.05)
+        if n.last_img is not None and time.time() - n.last_img > 10.0:
+            print('영상 끊김 (시뮬레이터 멈춤) → 이 맵 끝냄', flush=True)
+            break
     n.pub.publish(Twist())
     print(f'{n.k} 장 저장 → {a.out} ({a.name})', flush=True)
     n.destroy_node()

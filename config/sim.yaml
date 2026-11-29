@@ -244,6 +244,8 @@ camera:
     enabled: true
     ae_target_min: 0.25   # 자동 노출 목표 밝기 (0~1)
     ae_target_max: 0.40
+    ae_floor_min: 0.75    # 노출 하한: 밝은 낮에도 화면(렌더)보다 이만큼까지만 어둡게 (0.75~0.95 → 화면과 비슷하거나 조금 어두움)
+    ae_floor_max: 0.95
     gain_max_min: 0.7     # 노출 상한 (밤 밝기를 정함)
     gain_max_max: 1.8
     awb_min: 0.3          # 화이트밸런스 보정 강도 0~1
