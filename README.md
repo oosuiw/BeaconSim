@@ -27,7 +27,7 @@
 도로와 교통, 날씨는 시드 하나로 매번 새로 만들어지고, 같은 시드를 주면 같은 장면이 다시 나옵니다.
 
 <p align="center">
-  <img src="docs/images/traffic.gif" alt="사고 현장 앞에서 차들이 차로를 바꾸며 밀리는 장면" width="85%">
+  <img src="docs/images/demo.webp" alt="밤 터널 구간에서 비콘이 센서타워를 펴고 주행하는 화면: 라이다 점군, 카메라 창, GNSS 상태" width="100%">
 </p>
 
 ## 화면
