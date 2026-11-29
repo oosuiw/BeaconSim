@@ -33,6 +33,9 @@ class EnvParams:
     street_lights: str = 'random'  # random | all(전 구간) | partial(일부 구간) | none(없음)
     street_coverage: float = -1.0  # partial 일 때 가로등 있는 구간 비율 0~1
     lamp_fail: float = -1.0        # 꺼진(고장) 가로등 비율 0~1
+    # 빛의 색 (카메라). -1 / 'random' 이면 실행마다 랜덤
+    sun_elev: float = -1.0         # 해 고도 [°] (낮 15~70, 황혼 -3~8). 낮을수록 빛이 붉고 약함
+    lamp_type: str = 'random'      # random | sodium(나트륨 2000K 주황) | led_warm(3000K) | led_cool(4500K)
 
     def to_dict(self):
         return asdict(self)
@@ -67,6 +70,13 @@ class Env:
     street_mode: str = 'all'       # all | partial | none
     street_coverage: float = 1.0
     lamp_fail: float = 0.0
+    # 빛의 색 (실제로 쓴 값)
+    sun_elev: float = 45.0
+    sun_cct: float = 5600.0
+    sun_color: tuple = (1.0, 1.0, 1.0)
+    sky_energy: float = 1.0        # 하늘 밝기 배율 (실기 낮은 하늘이 시뮬레이터보다 어두움)
+    lamp_type: str = 'led_warm'
+    lamp_color: tuple = (1.0, 0.86, 0.62)
 
     def label(self):
         s = f'{TIME_KO[self.time_of_day]} / {WEATHER_KO[self.weather]}'
@@ -157,10 +167,46 @@ def resolve(ep: EnvParams, fallback_seed=0) -> Env:
     if tod == 'night':                      # 주변광: 달빛 + 광공해
         amb = 0.02 + 0.05 * moon + 0.06 * glow
         noise = 11.0 - 4.0 * min(1.0, moon + glow)
-    return Env(tod, wx, k, tuple(map(float, sky)), float(sun), float(amb), float(fog), tuple(map(float, fog_col)),
-               tod != 'day' and mode != 'none', tod != 'day' or wx in ('rain', 'fog', 'snow'), float(noise),
-               float(alpha), float(false_rate), float(wet), float(snr), vis, int(seed),
-               moon, glow, mode, cov, fail)
+    e = Env(tod, wx, k, tuple(map(float, sky)), float(sun), float(amb), float(fog), tuple(map(float, fog_col)),
+            tod != 'day' and mode != 'none', tod != 'day' or wx in ('rain', 'fog', 'snow'), float(noise),
+            float(alpha), float(false_rate), float(wet), float(snr), vis, int(seed),
+            moon, glow, mode, cov, fail)
+    _light_colors(e, ep, np.random.default_rng(seed * 31 + 17))       # 전용 난수 (기존 값 순서는 그대로)
+    return e
+
+
+LAMP_CCT = {'sodium': 2000.0, 'led_warm': 3000.0, 'led_cool': 4500.0}
+
+
+def cct_rgb(K):
+    """색온도 [K] → sRGB 0~1 (가장 큰 채널 = 1, 흑체 근사 — Tanner Helland). Godot 광원 색에 그대로"""
+    t = K / 100.0
+    r = 255.0 if t <= 66 else 329.698727446 * (t - 60) ** -0.1332047592
+    g = 99.4708025861 * np.log(t) - 161.1195681661 if t <= 66 else 288.1221695283 * (t - 60) ** -0.0755148492
+    b = 255.0 if t >= 66 else (0.0 if t <= 19 else 138.5177312231 * np.log(t - 10) - 305.0447927307)
+    c = np.clip(np.array([r, g, b]) / 255.0, 0, 1)
+    return tuple(float(x) for x in c / max(c.max(), 1e-3))
+
+
+def _light_colors(e, ep, r):
+    """해 고도·색온도, 하늘 밝기, 가로등 종류 (시간대·날씨에 따라)"""
+    tod = e.time_of_day
+    if tod == 'day':
+        el = float(ep.sun_elev) if ep.sun_elev >= 0 else float(r.uniform(15, 70))
+        cct = 4300.0 + 1500.0 * np.clip((el - 15) / 40, 0, 1) + r.normal(0, 250)     # 낮은 해일수록 따뜻함
+    elif tod == 'dusk':
+        el = float(ep.sun_elev) if ep.sun_elev >= -5 and ep.sun_elev != -1.0 else float(r.uniform(-3, 8))
+        cct = 2300.0 + 120.0 * (el + 3) + r.normal(0, 150)
+    else:
+        el, cct = -20.0, 4100.0                                    # 달빛 (Godot 에서 푸르게)
+    if e.weather != 'clear':
+        cct = cct + 1200.0 * e.intensity                           # 흐리면 푸르게 (6500~7500K 쪽)
+    e.sun_elev, e.sun_cct = float(el), float(cct)
+    e.sun_color = cct_rgb(cct)
+    e.sky_energy = float(r.uniform(0.45, 1.0)) if tod == 'day' else 1.0
+    lt = ep.lamp_type if ep.lamp_type in LAMP_CCT else str(r.choice(['sodium', 'led_warm', 'led_cool'], p=[0.6, 0.25, 0.15]))
+    e.lamp_type = lt
+    e.lamp_color = cct_rgb(LAMP_CCT[lt] + r.normal(0, 100))
 
 
 def notice_scale(env, beacon_light=True):

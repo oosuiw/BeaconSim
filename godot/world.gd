@@ -232,10 +232,11 @@ func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 	match cls:
 		"road":
 			m.albedo_color = Color(base.r * 1.09, base.g * 1.09, base.b * 1.05) * (1.0 - 0.35 * wet)   # 보수 패치는 색이 다름
-			m.albedo_texture = _noise_tex(0.08, false, Color(0.55, 0.55, 0.56), Color(1.15, 1.15, 1.15), 3)
+			# 아스팔트: 실기 영상보다 거칠던 잔 질감을 줄임 (실기 노면 고주파 잡음 약 2, 전 시뮬 약 4.7)
+			m.albedo_texture = _noise_tex(0.08, false, Color(0.78, 0.78, 0.78), Color(1.08, 1.08, 1.08), 3)
 			m.normal_enabled = true
 			m.normal_texture = _noise_tex(0.25, true, Color.BLACK, Color.WHITE, 4)
-			m.normal_scale = 0.6
+			m.normal_scale = 0.3
 			m.uv1_scale = Vector3(0.35, 0.35, 0.35)
 			m.roughness = lerpf(0.92, 0.12, wet)
 			if wet > 0.1:          # 물웅덩이: 거칠기 맵으로 군데군데 매끈하게
@@ -492,7 +493,8 @@ func _build_env(e: Dictionary) -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.55
+	env.ambient_light_color = Color(0.55, 0.55, 0.56)          # 그늘진 면이 하늘색으로 너무 파래지지 않게 (실기 그늘 벽은 회색)
+	env.ambient_light_sky_contribution = 0.3
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 6.0
@@ -528,7 +530,7 @@ func _build_env(e: Dictionary) -> void:
 			var glow: float = float(e.get("sky_glow", 0.2))
 			sky_mat.sky_top_color = Color(0.003, 0.005, 0.014).lerp(Color(0.03, 0.035, 0.06), moon * 0.6)
 			sky_mat.sky_horizon_color = Color(0.015, 0.018, 0.03).lerp(Color(0.16, 0.11, 0.07), glow)
-			sky_mat.sky_energy_multiplier = 0.25 + 0.5 * glow + 0.25 * moon
+			sky_mat.sky_energy_multiplier = 0.08 + 0.3 * glow + 0.12 * moon     # 실기 밤 먼 곳(하늘)은 거의 검음
 			sun.rotation_degrees = Vector3(-35, 120, 0)     # 달빛
 			sun.light_color = Color(0.6, 0.7, 1.0)
 			sun.light_energy = 0.006 + 0.07 * moon
@@ -537,6 +539,19 @@ func _build_env(e: Dictionary) -> void:
 			env.tonemap_exposure = 1.6
 			env.glow_intensity = 0.6
 			env.glow_bloom = 0.03
+	# 빛의 색 (백엔드가 시드로 정함): 해 고도·색온도, 하늘 밝기. 노출 보정은 카메라 모델(자동 노출)이 맡으므로 1 로 둠
+	if e.has("sun_color") and tod != "night":
+		var sc: Array = e["sun_color"]
+		var el := float(e.get("sun_elev", 45.0))
+		sun.light_color = Color(sc[0], sc[1], sc[2])
+		sun.rotation_degrees = Vector3(-maxf(el, 1.0), sun.rotation_degrees.y, 0)
+		var hi := clampf(sin(deg_to_rad(maxf(el, 0.0))) / sin(deg_to_rad(45.0)), 0.05, 1.2)
+		sun.light_energy *= hi
+		sky_mat.sky_energy_multiplier = float(e.get("sky_energy", 1.0))
+		sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(sc[0], sc[1], sc[2]) * 0.9, 0.35 * (1.0 - clampf(el / 40.0, 0.0, 1.0)))
+	env.tonemap_exposure = 1.0
+	# 주변광 세기: 시간대별 (고정 색 주변광이 밤에도 그대로면 벽·노면이 회색으로 밝게 뜸)
+	env.ambient_light_energy = {"day": 1.0, "dusk": 0.45}.get(tod, 0.04 + 0.12 * float(e.get("sky_glow", 0.2)) + 0.05 * float(e.get("moon", 0.5)))
 	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
 	sky_mat.ground_bottom_color = sky_mat.sky_horizon_color * 0.4
 	sky_mat.sun_angle_max = 10.0
@@ -609,7 +624,8 @@ func _build_lights(d: Dictionary) -> void:
 	glow_mesh.size = Vector3(0.72, 0.13, 0.32)
 	var glow_mat := StandardMaterial3D.new()
 	glow_mat.emission_enabled = true
-	glow_mat.emission = Color(1.0, 0.86, 0.62)
+	var lcol: Array = d["env"].get("lamp_color", [1.0, 0.86, 0.62])
+	glow_mat.emission = Color(lcol[0], lcol[1], lcol[2])
 	glow_mat.emission_energy_multiplier = 6.0
 	glow_mat.albedo_color = Color(1.0, 0.9, 0.7)
 	glow_mesh.material = glow_mat
@@ -629,7 +645,8 @@ func _build_lights(d: Dictionary) -> void:
 			sl.spot_range = 32.0
 			sl.spot_attenuation = 0.7
 			sl.light_energy = 12.0
-			sl.light_color = Color(1.0, 0.86, 0.62)
+			var lc: Array = d["env"].get("lamp_color", [1.0, 0.86, 0.62])
+			sl.light_color = Color(lc[0], lc[1], lc[2])                 # 나트륨 2000K / LED 3000·4500K
 			sl.light_volumetric_fog_energy = 2.0
 			dyn.add_child(sl)
 	for key in mats:            # 차량 등화 세기 (낮/밤)
@@ -638,6 +655,20 @@ func _build_lights(d: Dictionary) -> void:
 	for sl in slot_lights + acc_lights:
 		sl.visible = lamps_on
 	_build_beacon_lights(d.get("beacon_lights", []))
+
+## 투광등 배광 투사 텍스처: 투사면 좌표 = tan(각) / tan(원뿔 반각). 밝기 절반 폭이 가로 th · 세로 tv (tan) 인 부드러운 분포
+## (가우시안 + 넓은 새는 빛). 가운데 밝고 바깥으로 끊김 없이 줄어든다
+static func _beam_projector(th: float, tv: float, tc: float) -> ImageTexture:
+	var n := 256
+	var img := Image.create(n, n, false, Image.FORMAT_L8)
+	for y in range(n):
+		for x in range(n):
+			var tx := ((x + 0.5) / n * 2.0 - 1.0) * tc
+			var ty := ((y + 0.5) / n * 2.0 - 1.0) * tc
+			var q := (tx * tx) / (th * th) + (ty * ty) / (tv * tv)
+			var val := exp(-0.693 * q) * 0.9 + 0.1 * exp(-0.693 * q / 9.0)
+			img.set_pixel(x, y, Color(1, 1, 1) * clampf(val, 0.0, 1.0))
+	return ImageTexture.create_from_image(img)
 
 ## 비콘 조명 (서치라이트·경광등): 센서타워 링크에 붙여 함께 접히고 펴진다. 켜짐은 set_beacon_lights 로
 func _build_beacon_lights(list: Array) -> void:
@@ -663,10 +694,15 @@ func _build_beacon_lights(list: Array) -> void:
 		if kind == "search":
 			var sl := SpotLight3D.new()
 			sl.transform = Transform3D(Basis.looking_at(dir, Vector3.UP), pos + dir * 0.02)
-			sl.spot_angle = float(b["beam_deg"]) / 2.0
+			var bh := float(b["beam_deg"])
+			var bv := float(b.get("beam_v_deg", bh))
+			# 반사판 투광등: 빔 각(가로 bh · 세로 bv)은 밝기 절반이 되는 폭. 그 밖으로도 빛이 넓게 새므로 원뿔은 넓게(반각 75°)
+			# 잡고 투사 텍스처로 부드럽게 줄임 → 바로 앞 바닥(가깝고 비스듬한 아래쪽)까지 밝고 바깥으로 서서히 어두워짐
+			sl.spot_angle = 75.0
 			sl.spot_range = float(b["range_m"])
+			sl.light_projector = _beam_projector(tan(deg_to_rad(bh / 2.0)), tan(deg_to_rad(bv / 2.0)), tan(deg_to_rad(75.0)))
 			sl.spot_attenuation = 1.0                                      # 거리 제곱에 반비례
-			sl.spot_angle_attenuation = 2.5                                # 가장자리 부드럽게
+			sl.spot_angle_attenuation = 0.05                               # 원뿔 경계 감쇠는 거의 없이 (분포는 투사 텍스처가 맡음)
 			sl.light_energy = float(b["power_lm"]) / 1000.0 * float(b.get("energy_per_klm", 6.0))
 			sl.light_color = Color(b["color"][0], b["color"][1], b["color"][2])
 			sl.light_volumetric_fog_energy = 0.15    # 안개 속 빛줄기 (크면 낮은 해상도 안개에서 번짐)
@@ -678,7 +714,7 @@ func _build_beacon_lights(list: Array) -> void:
 			spill.spot_range = float(b["range_m"]) * 0.4
 			spill.spot_attenuation = 1.0
 			spill.spot_angle_attenuation = 1.5
-			spill.light_energy = sl.light_energy * 0.08
+			spill.light_energy = 0.0                      # 보조광 끔: 비콘 앞에 따로 동그란 원이 생겨 2단으로 보였음 (실제 투광등은 빔 하나)
 			spill.light_color = sl.light_color
 			spill.light_volumetric_fog_energy = 0.0
 			spill.light_cull_mask = 0xFFFFF & ~32
@@ -687,7 +723,8 @@ func _build_beacon_lights(list: Array) -> void:
 			nodes.append(spill)
 			var lens := MeshInstance3D.new()          # 등기구 앞면 (켜지면 빛남)
 			var bm := BoxMesh.new()
-			bm.size = Vector3(0.008, 0.02, 0.09)
+			var ls: Array = b.get("lens_size", [0.09, 0.02])
+			bm.size = Vector3(float(ls[0]), float(ls[1]), 0.008)      # 발광면: 가로(좌우) × 세로 면이 빛 방향(-Z, looking_at)을 봄
 			lens.mesh = bm
 			lens.transform = Transform3D(Basis.looking_at(dir, Vector3.UP), pos)
 			lens.layers = 32

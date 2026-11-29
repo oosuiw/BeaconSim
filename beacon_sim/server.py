@@ -31,6 +31,7 @@ from .common import (CACHE_DIR, ROOT, T_CAMLINK_OPTICAL, apply_to_sim_config, ha
                      sensor_mounts)
 from .engine import EngineThread, SimEngine
 from .environment import EnvParams
+from .camera_isp import CameraISP, CamIspParams
 from .gnss import GnssParams
 from .evaluate import subscribe_eval
 from .modes import SETTINGS_VER, CondMixin, default_test
@@ -109,6 +110,8 @@ class Backend(CondMixin):
         self.was_paused = False
         self.changed = True                  # 모드 화면 상태를 다시 보내야 함
         self.hold, self.hold_t = False, 0.0  # 새 장면을 화면이 불러오는 중이면 엔진 대기
+        self.iparams = _pick(CamIspParams, self.base_cfg['camera'].get('isp', {}))
+        self.isp = CameraISP(self.iparams)
         self._load_settings()
         if self.params.seed < 0:
             self.params.seed = 1
@@ -142,9 +145,11 @@ class Backend(CondMixin):
         ysec = {'params': 'map', 'scenario': 'scenario', 'traffic': 'traffic', 'env': 'environment', 'gnss': 'gnss'}
         for key, cls, attr in [('params', RoadParams, 'params'), ('scenario', ScenarioParams, 'sparams'),
                                ('traffic', TrafficParams, 'tparams'), ('env', EnvParams, 'eparams'),
-                               ('gnss', GnssParams, 'gparams')]:
+                               ('gnss', GnssParams, 'gparams'), ('isp', CamIspParams, 'iparams')]:
             if key in d:                     # 저장된 설정에 없는 (새로 생긴) 키는 sim.yaml 값
-                setattr(self, attr, _pick(cls, {**self.base_cfg.get(ysec[key], {}), **d[key]}))
+                base = self.base_cfg['camera'].get('isp', {}) if key == 'isp' else self.base_cfg.get(ysec[key], {})
+                setattr(self, attr, _pick(cls, {**base, **d[key]}))
+        self.isp.p = self.iparams
         self.rand_map, self.rand_scn = d.get('rand_map', False), d.get('rand_scn', True)
         self.export_dir = d.get('export_dir', self.export_dir)
         if d.get('mode') in ('dev', 'test', 'regress'):
@@ -174,7 +179,7 @@ class Backend(CondMixin):
         except Exception:     # noqa: BLE001
             d = {}
         d.update(params=self.params.to_dict(), scenario=self.sparams.to_dict(), traffic=self.tparams.to_dict(),
-                 env=self.eparams.to_dict(), gnss=self.gparams.to_dict(), rand_map=self.rand_map, rand_scn=self.rand_scn, export_dir=self.export_dir,
+                 env=self.eparams.to_dict(), gnss=self.gparams.to_dict(), isp=self.iparams.to_dict(), rand_map=self.rand_map, rand_scn=self.rand_scn, export_dir=self.export_dir,
                  mode=self.mode_sel, test=self.test, spawn=self.spawn, settings_ver=SETTINGS_VER)
         os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
         with open(SETTINGS, 'w') as f:
@@ -539,6 +544,9 @@ class Server:
         self.godot_fps = 0.0
         self.cam_stats = {'req': 0, 'done': 0, 'drop': 0, 'rt': [], 'pub': []}
         self.spawn_info_t, self.spawn_key = 0.0, None
+        import concurrent.futures
+        self.cam_pool = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix='cam_isp')
+        self.cam_future = None
         self.export_was_busy = False
         shm = '/dev/shm' if os.path.isdir('/dev/shm') else CACHE_DIR
         self.cam_path = os.path.join(shm, f'beaconsim_view_{os.getpid()}.rgb')
@@ -814,7 +822,8 @@ class Server:
                'links': robot_links_g(kin, q), 'mast': mast, 'odom_err': e.odom_error(), 'lights': snap['lights'],
                'light_on': {k: e.light_on(k) for k in ('warning', 'search')},
                'radar_T': xform_g(kin.mount('ars408', q)[1], np.zeros(3)) if 'ars408' in kin.sensors else None,
-               'ros': bool(be.ros is not None and be.ros.ok)}
+               'ros': bool(be.ros is not None and be.ros.ok),
+               'isp': dict(be.isp.state(), on=bool(be.iparams.enabled and be.isp.gain is not None))}
         self.send(msg, {'veh_idx': act.astype('<i4'), 'veh_T': xforms_g(snap['traffic_T'][act], o),
                         'veh_flags': flags.astype(np.uint8),
                         'veh_kmh': (np.linalg.norm(snap['traffic_vel'][act], axis=1) * 3.6).astype('f4'),
@@ -906,17 +915,29 @@ class Server:
         raw = np.fromfile(self.cam_path, np.uint8)
         if raw.size != w * h * 3 or (h, w) != (self.be.cam.Hr, self.be.cam.Wr):
             return
-        img = self.be.cam.distort(raw.reshape(h, w, 3))
-        frame = self.be.base_cfg['camera']['optical_frame']
-        self.be.ros.publish_camera(img, t, self.be.cam, frame)
+        lab = None
         if m.get('labels'):                       # 정답 라벨: R = 번호 x 20 → 번호, 영상과 같은 왜곡 (최근접)
             lr = np.fromfile(self.label_path, np.uint8)
             if lr.size == w * h:
                 lab = np.rint(lr.reshape(h, w) / 20.0).astype(np.uint8)
                 if self.label_keep is not None:            # 차선만 남김 (나머지·가려진 곳은 0)
                     lab[~np.isin(lab, self.label_keep)] = 0
+        if self.cam_future is not None and not self.cam_future.done():
+            self.cam_stats['drop'] += 1                    # 앞 프레임 후처리가 아직 → 이번 프레임은 버림
+            return
+        # 렌즈 왜곡 → 카메라 영상 처리(ISP) → 발행: 작업 스레드 (cv2 는 GIL 을 풀어 메인 루프가 막히지 않음)
+        self.cam_future = self.cam_pool.submit(self._cam_publish, raw.reshape(h, w, 3), lab, t, t_pub)
+
+    def _cam_publish(self, raw, lab, t, t_pub):
+        try:
+            img = self.be.isp.process(self.be.cam.distort(raw))
+            frame = self.be.base_cfg['camera']['optical_frame']
+            self.be.ros.publish_camera(img, t, self.be.cam, frame)
+            if lab is not None:
                 self.be.ros.publish_label(self.be.cam.distort_nearest(lab), t, frame)
-        self.cam_stats['pub'].append(time.time() - t_pub)
+            self.cam_stats['pub'].append(time.time() - t_pub)
+        except Exception as e:      # noqa: BLE001
+            self.be.log(f'카메라 후처리 오류: {e}')
 
     def send_values(self):
         self.send({'type': 'values', 'values': ui_schema.values(self.be)})
@@ -970,6 +991,7 @@ class Server:
                 self.cam_next_t, self.cam_pending = 0.0, None      # 새 엔진은 t=0 부터: 카메라 요청 시각도 처음부터
                 self.be._perf('생성 끝')
                 self.send_world(*w)
+                self.be.isp.reseed(int(self.be.engine.scn.sp.seed))    # 실행마다 카메라 성격(노출 목표·화이트밸런스 등)
                 self.be._perf(f'world 전송 (대기열 {len(self.txq)}) {time.time():.3f}')
                 self.send({'type': 'info', 'info': ui_schema.info(self.be)})
                 self.send_values()                              # 랜덤 시드가 바뀌었을 수 있음
@@ -1050,7 +1072,8 @@ def main():
     for kv in a.set:
         k, v = kv.split('=', 1)
         grp, name = k.split('.')
-        obj = {'map': be.params, 'scn': be.sparams, 'traffic': be.tparams, 'env': be.eparams, 'gnss': be.gparams}[grp]
+        obj = {'map': be.params, 'scn': be.sparams, 'traffic': be.tparams, 'env': be.eparams, 'gnss': be.gparams,
+               'cam': be.iparams}[grp]
         cur = getattr(obj, name)
         setattr(obj, name, (v.lower() in ('1', 'true', 'yes')) if isinstance(cur, bool) else type(cur)(v))
         if grp == 'scn' and name == 'seed':

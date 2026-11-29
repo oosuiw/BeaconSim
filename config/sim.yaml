@@ -28,6 +28,9 @@ map:
   patches: 0.3            # 보수 패치 밀도 0~1
   studs: 0.3              # 도로표지병: 선마다 설치될 확률 0~1
   noise_wall: 0.2         # 방음벽: 바깥쪽 구간 비율 0~1
+  pavement: mixed         # 포장: asphalt | concrete | mixed (구간마다)
+  cracks: 0.4             # 균열·실링 자국 밀도 0~1
+  seams: 0.3              # 포장 이음매 (차선 옆 세로 경계) 0~1
 
 # 2차 사고 예방 시나리오 (traffic.ScenarioParams). 비콘은 사고 차량 후미에 역방향으로 '배치'만 되고,
 # 이동은 상위 제어기가 /cmd_vel 로 한다.
@@ -101,13 +104,16 @@ environment:
   street_coverage: -1.0   # partial 일 때 가로등 구간 비율
   lamp_fail: -1.0         # 고장(꺼진) 가로등 비율
 beacon_lights:            # 비콘 조명 (위치는 robot.yaml lights:) — (임시) 값은 실기 사양으로 고칠 것
-  searchlight:
-    power_lm: 10000.0     # (임시) 광속 [lm] — 실물은 마주 보면 눈이 부실 정도
-    beam_deg: 30.0        # (임시) 빔 전체 각
+  searchlight:             # 실물: 4인치 COB LED 라이트바 18W 6000K, 투명 PC 렌즈 + 반사판 (투광형), 발광면 약 102 × 25 mm
+    power_lm: 2000.0      # 광속 [lm] — 판매처 표기 "2000lm 이상"(사진 광고 4000LM), 18W COB 실효율로 보수적으로
+    beam_deg: 90.0        # 빔 가로 전체 각 (선형 COB 투광등 추정 — 표기 없음)
+    beam_v_deg: 40.0      # 빔 세로 전체 각 (추정)
+    lens_size: [0.102, 0.025]   # 발광면 가로 × 세로 [m] (4 × 1 인치)
     range_m: 150.0        # 빛이 닿는 거리 (렌더 한계)
     tilt_deg: 0.5         # 아래로 숙임 [°] (등 높이 약 0.49 m: 3° 면 9 m 앞 바닥에 꽂힘)
-    energy_per_klm: 6.0   # 화면 밝기 환산 (1000 lm 당 Godot 세기)
-    color: [1.0, 0.97, 0.92]
+    energy_per_klm: 7.5   # 화면 밝기 환산 (1000 lm 당 Godot 세기): 가로등(세기 12, 높이 10 m → 노면 약 20 lux)과 같은 단위로 맞춤
+                          #   (2000 lm · 90°×40° → 약 2500 cd → 10 m 앞 노면 약 25 lux)
+    color: [1.0, 0.97, 0.94]   # 6000K
   warning:
     beam_deg: 70.0        # (임시) 전방으로 쏘는 빔 전체 각
     range_m: 40.0         # 빛이 닿는 거리
@@ -233,7 +239,20 @@ ars408:
 
 camera:
   enabled: true
-  rate_hz: 10.0           # 실기 50fps. CPU 여유 있으면 올릴 것
+  rate_hz: 10.0           # 실기 30fps. CPU 여유 있으면 올릴 것
+  isp:                    # 카메라 센서·영상 처리 (beacon_sim/camera_isp.py). 실행마다 범위 안에서 무작위. 실기 ROI 통계에 맞춤
+    enabled: true
+    ae_target_min: 0.25   # 자동 노출 목표 밝기 (0~1)
+    ae_target_max: 0.40
+    gain_max_min: 0.7     # 노출 상한 (밤 밝기를 정함)
+    gain_max_max: 1.8
+    awb_min: 0.3          # 화이트밸런스 보정 강도 0~1
+    awb_max: 0.8
+    sat_min: 0.95         # 채도
+    sat_max: 1.3
+    blur_min: 0.3         # 렌즈 번짐 σ [px]
+    blur_max: 0.9
+    jpeg_quality: 0       # 0 = 압축 안 함
   image_topic: /sensing/camera/arducam/image_raw
   info_topic: /sensing/camera/arducam/camera_info
   optical_frame: camera_optical_link
@@ -242,10 +261,9 @@ camera:
   gt_enabled: true
   width: 1920
   height: 1200
-  # 임시 내부 파라미터: 3.6mm / 3.0um → f = 1200px. 왜곡은 데이터시트 HFOV 82°에 맞춘 추정값.
-  # 실측 체커보드 캘리브레이션 값으로 교체할 것.
-  K: [1200.0, 0.0, 960.0, 0.0, 1200.0, 600.0, 0.0, 0.0, 1.0]
-  D: [-0.105, 0.0, 0.0, 0.0, 0.0]
+  # 실측 캘리브레이션 (1920x1280 결과를 1920x1200 = 위아래 40 줄 자른 것으로 보고 cy - 40). 수평 화각 약 78°
+  K: [1179.08511, 0.0, 1003.85374, 0.0, 1214.77082, 570.44195, 0.0, 0.0, 1.0]
+  D: [-0.019566, 0.005636, -0.010136, 0.008381, 0.0]
   encoding: rgb8          # 실기 출력은 YUY2. RViz 확인 편의상 rgb8
   near: 0.05
   far: 800.0

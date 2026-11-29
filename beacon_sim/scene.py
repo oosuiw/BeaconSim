@@ -30,7 +30,8 @@ RCS = {'vehicle_car': 10.0, 'vehicle_truck': 20.0, 'truck': 20.0, 'bus': 20.0, '
        'lane_white': -50.0, 'lane_yellow': -50.0, 'robot': 0.0, 'accident': 10.0, 'pedestrian': -5.0}
 
 COLOR = {
-    'road': (0.22, 0.22, 0.23), 'lane_white': (0.92, 0.92, 0.90), 'lane_yellow': (0.95, 0.75, 0.10),
+    'road': (0.23, 0.225, 0.212),       # 아스팔트: 실기 낮 노면 R/G 1.03 · B/G 0.88 (약간 따뜻함)
+    'lane_white': (0.92, 0.92, 0.90), 'lane_yellow': (0.95, 0.75, 0.10),
     'guardrail': (0.70, 0.72, 0.74), 'barrier': (0.62, 0.62, 0.60), 'terrain': (0.30, 0.42, 0.22),
     'tunnel': (0.55, 0.55, 0.52), 'sign': (0.05, 0.40, 0.20), 'pole': (0.55, 0.55, 0.55),
 }
@@ -196,14 +197,21 @@ def build_static(m: RoadModel):
     # 노면: 중앙분리대 아래 평탄 + 양쪽 횡단경사
     mb = MeshBuilder(m)
     pv = m.paved_t
-    if m.rough is not None:                   # 노면 굴곡: 촘촘한 격자 (0.5 m × 0.2 m)
-        sg = np.r_[np.arange(0.0, L, 0.5), L]
-        tg = np.r_[np.arange(-pv, pv, 0.2), pv]
-        mb.grid(sg, tg[None, :], 0.0)
-    else:
-        mb.sweep(0, L, [(-pv, 0), (-p.barrier_half, 0), (p.barrier_half, 0), (pv, 0)])
-    parts.append(mb.build('road', 'road'))
+    mbc = MeshBuilder(m)                      # 콘크리트 포장 구간
+    for a, b, kind in _pavement_segments(m):
+        mm = mbc if kind == 'concrete' else mb
+        if m.rough is not None:               # 노면 굴곡: 촘촘한 격자 (0.5 m × 0.2 m)
+            sg = np.r_[np.arange(a, b, 0.5), b]
+            tg = np.r_[np.arange(-pv, pv, 0.2), pv]
+            mm.grid(sg, tg[None, :], 0.0)
+        else:
+            mm.sweep(a, b, [(-pv, 0), (-p.barrier_half, 0), (p.barrier_half, 0), (pv, 0)])
+    if mb.v:
+        parts.append(mb.build('road', 'road'))
+    if mbc.v:                                 # 밝은 회색, 라이다 밝기 1.6배
+        parts.append(mbc.build('road_concrete', 'road', color=CONCRETE_COLOR, retro=RETRO['road'] * 1.6))
     parts += _road_patches(m)
+    parts += _road_marks(m)
 
     # 차선 도색: 구간별 상태 (양호 / 희미함 / 끊김 / 희소). 결정적 난수
     parts += _paint(m)
@@ -433,6 +441,91 @@ def _gutter(m: RoadModel):
                 mb.sweep(a, b, [(side * (t0 + wm), 0.004), (side * (t0 + 0.3 * wm), 0.006), (side * t0, 0.03)],
                          flip=side > 0)
     return mb.build('gutter', 'barrier')
+
+
+CONCRETE_COLOR = (0.50, 0.495, 0.47)
+
+
+def _pavement_segments(m: RoadModel):
+    """[(s0, s1, 'asphalt'|'concrete')] — mixed 는 300~1500 m 구간마다 바뀜 (맵 시드로 결정)"""
+    kind = getattr(m.params, 'pavement', 'asphalt')
+    if kind in ('asphalt', 'concrete'):
+        return [(0.0, m.length, kind)]
+    r = np.random.default_rng(m.params.seed * 19 + 1)
+    out, s, k = [], 0.0, 'concrete' if r.random() < 0.5 else 'asphalt'
+    while s < m.length:
+        e = min(m.length, s + float(r.uniform(300, 1500)))
+        out.append((s, e, k))
+        k = 'asphalt' if k == 'concrete' else 'concrete'
+        s = e
+    return out
+
+
+def _road_marks(m: RoadModel):
+    """노면 위 가는 선들 (카메라에서 차선과 헷갈리는 요소, 라벨은 노면):
+    - 콘크리트 가로 이음매 (5~6 m 마다, 어두운 2 cm 선)
+    - 균열·실링 (세로·가로·구불구불, 어두운 1.5~4 cm 선)
+    - 포장 이음매 (차선 옆 세로 경계: 어둡거나 밝은 3~8 cm 띠)"""
+    p = m.params
+    r = np.random.default_rng(p.seed * 23 + 9)
+    pv = m.paved_t
+    dark, light = MeshBuilder(m), MeshBuilder(m)
+    Z = 0.0012
+    for a, b, kind in _pavement_segments(m):
+        if kind != 'concrete':
+            continue
+        gap = float(r.uniform(5.0, 6.0))
+        for s in np.arange(a + gap / 2, b, gap):
+            for side in (-1, 1):
+                t0, t1 = side * (p.barrier_half + 0.2), side * (m.edge_t - 0.1)
+                dark.grid(np.array([s, s + 0.02]), np.linspace(min(t0, t1), max(t0, t1), 40)[None, :], Z)   # 노면 격자만큼 촘촘히 (굴곡 아래로 묻히지 않게)
+    dens = float(getattr(p, 'cracks', 0.0))
+    if dens > 0:
+        n = int(r.poisson(dens * 6.0 * m.length / 100.0))
+        for _ in range(n):
+            s0 = float(r.uniform(0, m.length - 5))
+            side = r.choice([-1, 1])
+            w = float(r.uniform(0.015, 0.04))
+            typ = r.choice(['long', 'trans', 'wiggle'], p=[0.45, 0.25, 0.3])
+            if typ == 'trans':                          # 가로: 차로 하나 정도
+                tc = side * float(r.uniform(p.barrier_half + 0.5, m.edge_t - 0.5))
+                L = float(r.uniform(1.0, p.lane_width))
+                ts = np.linspace(tc - L / 2, tc + L / 2, 16)
+                ss = s0 + np.cumsum(r.normal(0, 0.02, 16))
+                for i in range(15):
+                    dark.grid(np.array([ss[i], ss[i] + w]), np.array([[min(ts[i], ts[i + 1]), max(ts[i], ts[i + 1])]]), Z)
+            else:
+                L = float(r.uniform(3.0, 40.0))
+                k = max(2, int(L / 0.5))
+                ss = s0 + np.linspace(0, L, k)
+                t = side * float(r.uniform(p.barrier_half + 0.3, m.edge_t - 0.3))
+                amp = 0.02 if typ == 'long' else 0.15
+                ts = t + np.cumsum(r.normal(0, amp, k))
+                ts = np.clip(ts, -pv + 0.2, pv - 0.2)
+                for i in range(k - 1):
+                    tt = 0.5 * (ts[i] + ts[i + 1])
+                    dark.grid(np.array([ss[i], ss[i + 1]]), np.array([[tt - w / 2, tt + w / 2]]), Z)
+    sp = float(getattr(p, 'seams', 0.0))
+    if sp > 0:
+        for side in (-1, 1):
+            for ln in m.lines():
+                if ln.kind == 'road_border' or r.random() > sp:
+                    continue
+                off = float(r.uniform(0.1, 0.4)) * r.choice([-1, 1])
+                w = float(r.uniform(0.03, 0.08))
+                mbx = dark if r.random() < 0.6 else light
+                s = float(r.uniform(0, 200))
+                while s < m.length:
+                    L = float(r.uniform(50, 400))
+                    tt = side * (ln.offset + off)
+                    mbx.sweep(s, min(s + L, m.length), [(tt - w / 2, Z), (tt + w / 2, Z)], ds=0.5)
+                    s += L + float(r.uniform(20, 300))
+    out = []
+    if dark.v:
+        out.append(dark.build('road_mark_dark', 'road', color=(0.10, 0.10, 0.10), retro=RETRO['road'] * 0.7))
+    if light.v:
+        out.append(light.build('road_mark_light', 'road', color=(0.36, 0.355, 0.34), retro=RETRO['road'] * 1.2))
+    return out
 
 
 def _road_patches(m: RoadModel):

@@ -32,7 +32,7 @@ VIEW_DEFAULT = dict(pandar=True, tele=True, radar=True, radar_fov=False, gnss=Tr
                     vehicles=True, scc=True, robot=True, markers=True, lanelet=False, terrain=True, tunnel=True,
                     auto_roof=True, env_view=True, legend=True, pandar_color=0, ui_zoom=0.0, log_filter=0)
 
-GROUPS = {'map': 'params', 'scn': 'sparams', 'traffic': 'tparams', 'env': 'eparams', 'gnss': 'gparams'}
+GROUPS = {'map': 'params', 'scn': 'sparams', 'traffic': 'tparams', 'env': 'eparams', 'gnss': 'gparams', 'cam': 'iparams'}
 
 
 def _f(k, label, lo, hi, fmt='%.2f', step=0.01, **kw):
@@ -88,6 +88,9 @@ def tabs(be, mode=None, start=False):
             _f('map.roughness', '노면 굴곡', 0, 1, tip='ISO 8608 노면 거칠기. 0.5 ≈ A급(고속도로 대표), 1 = B급 상한 (높이 RMS 약 4 / 9 mm)'),
             _f('map.rut_depth', '바퀴 자국 깊이', 0, 0.03, '%.3f m', 0.001, tip='소성변형: 바깥 차로 기준, 안쪽 차로는 0.6배'),
             _f('map.patches', '보수 패치', 0, 1, tip='사각형 덧씌움: 높이 ±1 cm, 색·라이다 밝기가 주변과 다름'),
+            dict(t='seg', k='map.pavement', label='포장', opts=[['asphalt', '아스팔트'], ['concrete', '콘크리트'], ['mixed', '구간마다 섞임']]),
+            _f('map.cracks', '균열·실링 자국', 0, 1, tip='가늘고 어두운 선 (세로·가로·구불구불) — 카메라에서 차선과 헷갈림'),
+            _f('map.seams', '포장 이음매', 0, 1, tip='차선 옆 세로로 길게 이어지는 색 경계 (선마다 확률)'),
             _f('map.studs', '도로표지병', 0, 1, tip='선마다 설치될 확률. 간격 4~20 m 재귀반사 돌기 → 라이다에 아주 밝은 점'),
             dict(t='note', text='굴곡·패치가 있으면 노면 메시가 촘촘해져 맵 생성이 몇 초 더 걸림')]),
         _card('도로변', 'road', [
@@ -194,7 +197,24 @@ def tabs(be, mode=None, start=False):
             _f('gnss.t_conv_min', 'FIX 재수렴 최소', 1, 120, '%.0f s', 1),
             _f('gnss.t_conv_max', 'FIX 재수렴 최대', 1, 180, '%.0f s', 1),
             _f('gnss.rate_hz', '출력 주기', 1, 20, '%.0f Hz', 1)])], 'warn')
-    tab_env = [gnss_card,
+    cam_card = _card('카메라 영상 처리 (실기 Arducam 흉내)', 'eye', [
+        dict(t='note', text='바로 반영. 실행마다 범위 안에서 무작위 (실기 ROI 영상 통계에 맞춘 기본값)'),
+        _b('cam.enabled', '켜기 (끄면 렌더 그대로)'),
+        _f('cam.ae_target_min', '자동 노출 목표 최소', 0.1, 0.6, '%.2f', 0.01),
+        _f('cam.ae_target_max', '자동 노출 목표 최대', 0.1, 0.6, '%.2f', 0.01),
+        _f('cam.gain_max_min', '노출 상한 최소 (밤 밝기)', 0.3, 4.0, '%.1f', 0.1),
+        _f('cam.gain_max_max', '노출 상한 최대', 0.3, 4.0, '%.1f', 0.1),
+        _f('cam.awb_min', '화이트밸런스 보정 최소', 0, 1),
+        _f('cam.awb_max', '화이트밸런스 보정 최대', 0, 1, tip='낮을수록 조명 색(나트륨 주황·해 질 녘)이 그대로 남음'),
+        _f('cam.sat_min', '채도 최소', 0.5, 2.0, '%.2f', 0.05),
+        _f('cam.sat_max', '채도 최대', 0.5, 2.0, '%.2f', 0.05),
+        _f('cam.blur_min', '번짐 최소', 0, 3, '%.1f px', 0.1),
+        _f('cam.blur_max', '번짐 최대', 0, 3, '%.1f px', 0.1),
+        _f('cam.motion_px', '움직임 번짐 (노출 상한일 때)', 0, 20, '%.0f px', 1),
+        _f('cam.noise_read', '잡음', 0, 5, '%.1f', 0.1),
+        _f('cam.vignette_max', '비네팅 최대', 0, 0.6),
+        _i('cam.jpeg_quality', 'JPEG 품질 (0 = 끔)', 0, 100, slider=True)], 'muted')
+    tab_env = [gnss_card, cam_card,
         _card('시간대 · 날씨', 'cloud', [
             dict(t='seg', k='env.time_of_day', opts=[['random', '랜덤'], ['day', '낮'], ['dusk', '황혼'], ['night', '밤']]),
             dict(t='seg', k='env.weather', opts=[['random', '랜덤'], ['clear', '맑음'], ['rain', '비'], ['fog', '안개'],
@@ -451,6 +471,11 @@ def set_value(be, key, v):
             return True
         if grp == 'scn' and name == 'seed':
             be.rand_scn = False
+        if grp == 'cam':                                       # 카메라 영상 처리: 바로 반영 (같은 시드로 다시 뽑음)
+            isp = getattr(be, 'isp', None)
+            if isp is not None:
+                isp.reseed(int(be.engine.scn.sp.seed) if getattr(be, 'engine', None) is not None else 0)
+            return False
         if grp == 'gnss':
             obj.t_conv_max = max(obj.t_conv_max, obj.t_conv_min)
             if getattr(be, 'engine', None) is not None:          # GNSS 는 재시작 없이 바로

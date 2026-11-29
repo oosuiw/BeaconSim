@@ -350,6 +350,15 @@ func _set_main_env() -> void:
 
 # ================================================================== 상태
 func _on_state(m: Dictionary, bin: PackedByteArray) -> void:
+	if panel_mat != null and m.has("isp"):
+		var ip: Dictionary = m["isp"]
+		panel_mat.set_shader_parameter("isp_on", bool(ip.get("on", false)))
+		var g: float = float(ip.get("gain", 1.0))
+		var wb: Array = ip.get("wb", [1.0, 1.0, 1.0])
+		panel_mat.set_shader_parameter("isp_gain", Vector3(g * float(wb[0]), g * float(wb[1]), g * float(wb[2])))
+		panel_mat.set_shader_parameter("isp_contrast", float(ip.get("contrast", 1.0)))
+		panel_mat.set_shader_parameter("isp_sat", float(ip.get("sat", 1.0)))
+		panel_mat.set_shader_parameter("isp_vig", float(ip.get("vignette", 0.0)))
 	if int(m["world"]) != world_seq or world == null:
 		return
 	st = m
@@ -663,10 +672,23 @@ uniform sampler2D uvmap : filter_nearest;
 uniform sampler2D labels : filter_nearest;
 uniform bool show_labels = false;
 uniform vec3 palette[16];
+uniform bool isp_on = false;          // 카메라 영상 처리 (백엔드 ISP 의 노출·화이트밸런스·대비·채도·비네팅을 화면에도)
+uniform vec3 isp_gain = vec3(1.0);
+uniform float isp_contrast = 1.0;
+uniform float isp_sat = 1.0;
+uniform float isp_vig = 0.0;
 void fragment() {
 	vec2 uv = texture(uvmap, UV).rg;
 	bool inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
 	vec3 c = texture(TEXTURE, uv).rgb;
+	if (isp_on) {
+		vec2 d = UV - vec2(0.5);
+		vec3 lin = c * c * isp_gain * (1.0 - isp_vig * 2.0 * dot(d, d));
+		c = sqrt(clamp(lin, 0.0, 1.0));
+		c = clamp(0.5 + (c - 0.5) * isp_contrast, 0.0, 1.0);
+		float y = dot(c, vec3(0.299, 0.587, 0.114));
+		c = clamp(mix(vec3(y), c, isp_sat), 0.0, 1.0);
+	}
 	if (show_labels) {
 		int id = clamp(int(round(texture(labels, uv).r * 255.0 / 20.0)), 0, 15);
 		c = palette[id];

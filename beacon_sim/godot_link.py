@@ -280,7 +280,8 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
         'env': {'time_of_day': env.time_of_day, 'weather': env.weather, 'intensity': env.intensity,
                 'visibility': env.visibility, 'fog_dist': env.fog_dist, 'wet': env.wet,
                 'street_lights': env.street_lights, 'lamps': env.lamps, 'moon': env.moon, 'sky_glow': env.sky_glow,
-                'ambient': env.ambient},
+                'ambient': env.ambient, 'sun_elev': env.sun_elev, 'sun_color': list(env.sun_color),
+                'sky_energy': env.sky_energy, 'lamp_color': list(env.lamp_color), 'lamp_type': env.lamp_type},
     }
     js = os.path.join(out_dir, 'scene.json')
     with open(js, 'w') as fh:
@@ -480,6 +481,8 @@ def beacon_lights_g(eng):
         if kind == 'search':
             p = bl.get('searchlight', {})
             d.update(power_lm=float(p.get('power_lm', 10000.0)), beam_deg=float(p.get('beam_deg', 30.0)),
+                     beam_v_deg=float(p.get('beam_v_deg', p.get('beam_deg', 30.0))),
+                     lens_size=list(p.get('lens_size', [0.09, 0.02])),
                      range_m=float(p.get('range_m', 150.0)), color=list(p.get('color', [1.0, 0.97, 0.92])),
                      energy_per_klm=float(p.get('energy_per_klm', 6.0)))
         else:
@@ -511,13 +514,13 @@ class CameraModel:
         self.W, self.H = cam_cfg['width'], cam_cfg['height']
         self.K = np.array(cam_cfg['K'], float).reshape(3, 3)
         self.D = np.array(cam_cfg['D'], float)
-        fx, fy = self.K[0, 0], self.K[1, 1]
+        fy = self.K[1, 1]                 # 렌더(Godot)는 정사각 화소: 세로 화각(fy)으로 정하고 가로도 같은 초점거리
         uu, vv = np.meshgrid(np.arange(self.W, dtype=np.float64), np.arange(self.H, dtype=np.float64))
         pts = np.stack([uu.ravel(), vv.ravel()], -1)[:, None, :]
         und = cv2.undistortPoints(pts, self.K, self.D).reshape(self.H, self.W, 2)
         mx, my = np.abs(und[..., 0]).max(), np.abs(und[..., 1]).max()
-        self.Wr, self.Hr = int(2 * np.ceil(fx * mx + 4)), int(2 * np.ceil(fy * my + 4))
-        self.map_x = (fx * und[..., 0] + self.Wr / 2.0).astype(np.float32)
+        self.Wr, self.Hr = int(2 * np.ceil(fy * mx + 4)), int(2 * np.ceil(fy * my + 4))
+        self.map_x = (fy * und[..., 0] + self.Wr / 2.0).astype(np.float32)   # fx ≠ fy 여도 출력 K 그대로 (가로 배율은 K 가 맡음)
         self.map_y = (fy * und[..., 1] + self.Hr / 2.0).astype(np.float32)
         self.hfov = 2 * np.degrees(np.arctan(und[self.H // 2, -1, 0]))
 
