@@ -68,13 +68,17 @@ def _card(title, icon, items, color='text'):
 
 def tabs(be, mode=None, start=False):
     """mode: 'test' 이면 시험 설정 탭 추가. start=True 면 시작 화면용 (맵·시나리오·교통·환경 [+시험], 버튼·정보 없음)."""
-    lanes = be.params.lanes
+    lanes = be.params.lanes if be.params.lanes > 0 else 6
     tab_map = [
         _card('도로 생성', 'road', [
             _i('map.seed', '맵 시드', 0, 2 ** 31 - 1),
             _b('app.rand_map', '재생성할 때마다 맵 시드 랜덤'),
             _f('map.length', '길이', 1000, 10000, '%.0f m', 100),
-            _i('map.lanes', '방향별 차로', 2, 4, slider=True),
+            _b('map.lanes_rand', '차로 수 랜덤 (1~6, 맵 시드로)'),
+            _i('map.lanes', '방향별 차로', 1, 6, slider=True, enable='!map.lanes_rand'),
+            _b('map.lane_width_rand', '차로 폭 랜덤 (3.0~3.5 m, 맵 시드로)'),
+            _f('map.lane_width', '차로 폭', 2.5, 4.0, '%.2f m', 0.05, enable='!map.lane_width_rand',
+               tip='국내 고속도로 3.5~3.6 m, 일반 도로·공사 구간 2.75~3.25 m'),
             dict(t='choice', k='map.design_speed', label='설계속도', opts=[[80, '80 km/h'], [100, '100 km/h'], [120, '120 km/h']],
                  tip='최소 곡선반경: 80 km/h → 280 m, 100 km/h → 460 m, 120 km/h → 710 m'),
             _i('map.tunnels', '터널 (최대)', 0, 4, slider=True),
@@ -90,7 +94,6 @@ def tabs(be, mode=None, start=False):
             dict(t='group', label='고급', items=[
                 _f('map.tunnel_len_min', '터널 최소', 100, 2000, '%.0f m', 10),
                 _f('map.tunnel_len_max', '터널 최대', 100, 3000, '%.0f m', 10),
-                _f('map.lane_width', '차로 폭', 3.25, 3.75, '%.2f m', 0.05),
                 _f('map.dash_len', '점선 도색', 3, 15, '%.1f m', 0.5),
                 _f('map.dash_gap', '점선 빈칸', 3, 20, '%.1f m', 0.5),
                 _f('map.region_lat', '지역 위도', 33, 39, '%.4f', 0.0001),
@@ -410,6 +413,12 @@ def values(be):
         obj = getattr(be, attr)
         for f in fields(obj):
             out[f'{g}.{f.name}'] = getattr(obj, f.name)
+    out['map.lanes_rand'] = be.params.lanes <= 0
+    out['map.lane_width_rand'] = be.params.lane_width <= 0
+    if be.params.lanes <= 0:
+        out['map.lanes'] = 2
+    if be.params.lane_width <= 0:
+        out['map.lane_width'] = 3.5
     out['env.intensity_rand'] = be.eparams.intensity < 0
     if be.eparams.intensity < 0:
         out['env.intensity'] = 0.5
@@ -469,6 +478,12 @@ def set_value(be, key, v):
     grp, _, name = key.partition('.')
     if grp in GROUPS:
         obj = getattr(be, GROUPS[grp])
+        if grp == 'map' and name in ('lanes_rand', 'lane_width_rand'):       # 0 = 맵 시드로 랜덤
+            if name == 'lanes_rand':
+                obj.lanes = 0 if v else 2
+            else:
+                obj.lane_width = 0.0 if v else 3.5
+            return name == 'lanes_rand'
         if grp == 'env' and name == 'intensity_rand':
             obj.intensity = -1.0 if v else 0.5
             return False
@@ -489,7 +504,8 @@ def set_value(be, key, v):
                      ('scc_acq_min', 'scc_acq_max'), ('scc_lat_min', 'scc_lat_max')):
             setattr(tp, b, max(getattr(tp, b), getattr(tp, a)))
         if grp == 'map' and name == 'lanes':
-            be.sparams.lane = min(be.sparams.lane, p.lanes - 1)
+            if p.lanes > 0:
+                be.sparams.lane = min(be.sparams.lane, p.lanes - 1)
             return True
         if grp == 'scn' and name == 'seed':
             be.rand_scn = False

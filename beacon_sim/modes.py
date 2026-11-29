@@ -151,7 +151,7 @@ class CondMixin:
         p, sp, tp, e = self.params, self.sparams, self.tparams, self.eparams
         dice = ' (랜덤)'
         rows = [
-            ('road', '맵', f'시드 {p.seed}{dice if self.rand_map else ""} · {p.length:.0f} m · {p.lanes}차로 · '
+            ('road', '맵', f'시드 {p.seed}{dice if self.rand_map else ""} · {p.length:.0f} m · {f"{p.lanes}차로" if p.lanes > 0 else "차로 랜덤"} · '
                           f'{p.design_speed} km/h · 터널 ≤{p.tunnels} · 차선 불량 {p.wear:.0%}'),
             ('burst', '사고', f'{SIDE_KO.get(sp.side, sp.side)} · '
                               f'{"랜덤" if sp.lane < 0 else f"{sp.lane + 1}차로"} · '

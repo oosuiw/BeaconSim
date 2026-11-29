@@ -12,7 +12,7 @@
 
 횡단 좌표 t: 중심선(중앙분리대 중심) 기준 좌측 +. 하행(비콘 쪽) 차로는 t<0, +s 방향 주행.
 """
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 import numpy as np
 
@@ -30,7 +30,7 @@ DESIGN = {
 class RoadParams:
     seed: int = 1
     length: float = 3000.0           # 본선 길이 [m]
-    lanes: int = 2                   # 방향별 차로 수
+    lanes: int = 2                   # 방향별 차로 수 1~6 (0 = 맵 시드로 랜덤 1~6)
     design_speed: int = 100          # km/h (80 | 100 | 120)
     grade_max: float = 0.0           # 최대 종단 경사 (0 = 설계속도 기준값: 80 → 4%, 100·120 → 3%). 산악 구간은 5~6%
     tunnels: int = 1                 # 최대 터널 수 (실제 개수는 시드와 공간에 따라)
@@ -44,7 +44,7 @@ class RoadParams:
     paint_var: float = 0.0           # 도색 밝기 편차 0~1: 선마다 거의 지워진 선(0.6·값 확률) ~ 새 도색, 선을 따라 수십~백여 m 에
                                      #   걸쳐 서서히 흐려짐 (마모 구간과 겹침). 0 = 모든 선 같은 밝기, 1 ≈ 실기 bag
     inner_line: str = 'yellow'       # 중앙분리대 쪽 실선 색: yellow(황색) | white(모든 선이 흰색인 도로)
-    lane_width: float = 3.6
+    lane_width: float = 3.6          # 차로 폭 [m] 2.5~4.0 (0 = 맵 시드로 랜덤 3.0~3.5)
     inner_shoulder: float = 1.0
     outer_shoulder: float = 3.0
     roadside_clutter: float = 0.0    # 도로 밖 수풀·덤불 밀도 0~1 (라이다 잡물. 0 = 매끈한 지형만)
@@ -284,8 +284,18 @@ def _smooth(a, n):
     return np.convolve(pad, k, mode='same')[n:-n]
 
 
+def resolve_lanes(params: RoadParams) -> RoadParams:
+    """랜덤(0)으로 둔 차로 수·폭을 맵 시드로 정함 (전용 난수 → 나머지 생성 순서는 그대로)"""
+    if params.lanes > 0 and params.lane_width > 0:
+        return params
+    r = np.random.default_rng(params.seed * 37 + 5)
+    n = int(r.integers(1, 7)) if params.lanes <= 0 else params.lanes
+    w = round(float(r.uniform(3.0, 3.5)), 2) if params.lane_width <= 0 else params.lane_width
+    return replace(params, lanes=n, lane_width=w)
+
+
 def generate(params: RoadParams, ds=1.0) -> RoadModel:
-    p = params
+    p = params = resolve_lanes(params)
     rng = np.random.default_rng(p.seed)
     dz = dict(DESIGN[p.design_speed])
     if p.grade_max > 0:
