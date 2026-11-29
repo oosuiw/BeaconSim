@@ -252,9 +252,14 @@ func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 			if wet > 0.1:          # 물웅덩이: 거칠기 맵으로 군데군데 매끈하게
 				m.roughness_texture = _noise_tex(0.02, false, Color(0.2, 0.2, 0.2), Color(1, 1, 1), 9)
 		"lane_white", "lane_yellow":
+			# 바랜 도색(색이 노면 쪽): 색 보정·거칠기를 노면과 같게 → 야간 조명에서 노면보다 검게 보이던 것 없앰
+			var pg := 0.92 if cls == "lane_white" else 0.75
+			var f := clampf((base.g - 0.225) / (pg - 0.225), 0.0, 1.0)
+			var road_col := Color(base.r * 1.09, base.g * 1.09, base.b * 1.05) * (1.0 - 0.35 * wet)
+			m.albedo_color = road_col.lerp(base, f)
 			m.albedo_texture = _noise_tex(0.3, false, Color(0.8, 0.8, 0.8), Color(1, 1, 1), 5)
 			m.uv1_scale = Vector3(0.5, 0.5, 0.5)
-			m.roughness = lerpf(0.6, 0.2, wet)
+			m.roughness = lerpf(lerpf(0.92, 0.12, wet), lerpf(0.6, 0.2, wet), f)
 		"barrier", "tunnel":
 			m.albedo_texture = _noise_tex(0.15, false, Color(0.8, 0.8, 0.78), Color(1.05, 1.05, 1.0), 6)
 			m.uv1_scale = Vector3(0.5, 0.5, 0.5)
