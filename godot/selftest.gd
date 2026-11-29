@@ -45,7 +45,7 @@ func run(client: Node, dir: String) -> void:
 	await _sleep(2.0)
 	# 1) 교통 탭 → '접근 차량 켜기' 끄기 → 교통량 슬라이더 비활성
 	await _click(c.sidebar.tab_btns[2])
-	var cb: CheckBox = c.sidebar.binds["traffic.enabled"][0]["w"]
+	var cb: BaseButton = c.sidebar.binds["traffic.enabled"][0]["w"]
 	var was := cb.button_pressed
 	await _click(cb)
 	await _sleep(0.5)
@@ -81,11 +81,11 @@ func run(client: Node, dir: String) -> void:
 	# 5) 재생 바 P40 끄기 → 사이드바 보기 탭 체크박스도 같이 바뀜
 	await _click(c.toggles["pandar"])
 	await _sleep(0.3)
-	var vb: CheckBox = c.sidebar.binds["view.pandar"][0]["w"]
+	var vb: BaseButton = c.sidebar.binds["view.pandar"][0]["w"]
 	_check("재생 바 P40 끄기 → 점군 숨김·보기 탭 동기화", not c.show["pandar"] and not vb.button_pressed)
 	# 6) 보기 탭: 범례 끄기, Pandar 색 = 정답 라벨
 	await _click(c.sidebar.tab_btns[4])
-	var lg: CheckBox = c.sidebar.binds["view.legend"][0]["w"]
+	var lg: BaseButton = c.sidebar.binds["view.legend"][0]["w"]
 	await _click(lg)
 	await _sleep(0.3)
 	_check("범례 끄기", not c.legend_box.visible)

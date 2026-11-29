@@ -30,9 +30,24 @@ I = dict(road=0xf018, burst=0xf5e1, car=0xf5e4, cloud=0xf743, eye=0xf06e, floppy
 # 화면 표시 기본값 (Godot 쪽 show 와 같은 키)
 VIEW_DEFAULT = dict(pandar=True, tele=True, radar=True, radar_fov=False, gnss=True, camera=True, labels=True,
                     vehicles=True, scc=True, robot=True, markers=True, lanelet=False, terrain=True, tunnel=True,
-                    auto_roof=True, env_view=True, legend=True, pandar_color=0, ui_zoom=0.0, log_filter=0)
+                    auto_roof=True, env_view=True, legend=True, pandar_color=0, ui_zoom=0.0, log_filter=0,
+                    reduce_motion=False, onboarded=False, cam_size=1, sidebar_open=True, dash_open=True)
+VIEW_LISTS = {'favorites': []}      # 화면 설정 중 목록 값 (즐겨찾기 설정 키)
+
+# 빠른 프리셋 칩 (사이드바): 조건 묶음 한 번에 → 재시작하면 반영, 되돌리기 가능
+QUICK = [
+    ('맑은 낮', {'environment': {'time_of_day': 'day', 'weather': 'clear', 'intensity': 0.0}}),
+    ('비 오는 밤', {'environment': {'time_of_day': 'night', 'weather': 'rain', 'intensity': 0.7}}),
+    ('안개', {'environment': {'time_of_day': 'day', 'weather': 'fog', 'intensity': 0.8}}),
+    ('터널 입구', {'scenario': {'accident_where': 'tunnel_entry'}, 'tunnels_min': 1}),
+    ('혼잡 교통', {'traffic': {'enabled': True, 'flow': 1800.0, 'truck_ratio': 0.3}}),
+    ('빈 도로 (기능 검증)', {'traffic': {'enabled': False}, 'scenario': {'accident_where': 'open'}}),
+    ('실기 근사 노면', {'map': {'roughness': 0.6, 'rut_depth': 0.01, 'patches': 0.5, 'cracks': 0.5, 'seams': 0.4,
+                                 'paint_var': 1.0, 'pavement': 'mixed'}}),
+]
 
 GROUPS = {'map': 'params', 'scn': 'sparams', 'traffic': 'tparams', 'env': 'eparams', 'gnss': 'gparams', 'cam': 'iparams'}
+UI_GROUP = {'map': 'map', 'scenario': 'scn', 'traffic': 'traffic', 'environment': 'env'}      # 백엔드 조건 묶음 → UI 키 앞부분
 
 
 def _f(k, label, lo, hi, fmt='%.2f', step=0.01, **kw):
@@ -94,7 +109,7 @@ def tabs(be, mode=None, start=False):
             _f('map.studs', '도로표지병', 0, 1, tip='선마다 설치될 확률. 간격 4~20 m 재귀반사 돌기 → 라이다에 아주 밝은 점'),
             dict(t='note', text='굴곡·패치가 있으면 노면 메시가 촘촘해져 맵 생성이 몇 초 더 걸림')]),
         _card('도로변', 'road', [
-            dict(t='choice', k='map.outer_rail', label='바깥 방호시설',
+            dict(t='choice', k='map.outer_rail', label='바깥 방호시설', radio=True,
                  opts=[['guardrail', 'W빔 가드레일'], ['concrete', '콘크리트 방호벽'], ['mixed', '구간마다 섞임']]),
             _f('map.outer_shoulder', '바깥 갓길', 0.5, 3.6, '%.1f m', 0.1),
             _f('map.inner_shoulder', '안쪽 갓길', 0.5, 1.5, '%.1f m', 0.1),
@@ -242,6 +257,10 @@ def tabs(be, mode=None, start=False):
         _card('현재 환경', 'info', [dict(t='info', id='env')], 'muted'),
     ]
     tab_view = [
+        _card('화면 움직임 · 배치', 'eye', [
+            _b('view.reduce_motion', '움직임 줄이기', tip='애니메이션 없이 즉시 전환 (녹화·느린 PC·멀미)'),
+            dict(t='seg', k='view.cam_size', label='카메라 창 크기', opts=[[0, '작게'], [1, '보통'], [2, '크게']]),
+            dict(t='button', label='처음 사용 안내 다시 보기', icon=I['info'], action='onboarding')]),
         _card('센서', 'dish', [
             _b('view.pandar', 'Pandar40P'), _b('view.tele', 'Tele-15'), _b('view.radar', 'ARS408 클러스터·객체'),
             _b('view.radar_fov', 'ARS408 감지 범위 (면)'), _b('view.gnss', 'GNSS 위치·오차원·궤적'),
@@ -401,6 +420,9 @@ def values(be):
             out[f'env.{k}'] = dflt
     for k, v in getattr(be, 'spawn', SPAWN_DEFAULT).items():
         out[f'spawn.{k}'] = v
+    for k, dflt in VIEW_LISTS.items():
+        out[f'view.{k}'] = list(be.view.get(k, dflt))
+    out['quick'] = [q[0] for q in QUICK]
     out.update({'app.rand_map': be.rand_map, 'app.rand_scn': be.rand_scn, 'key.speed': be.key_speed,
                 'key.yaw': be.key_yaw, 'export.dir': be.export_dir, 'export.pcd': be.export_pcd,
                 'export.busy': be.export_busy()})
@@ -581,6 +603,8 @@ def mode_state(be):
            'robot_busy': be.robot_future is not None and not be.robot_future.done(), 'building': building,
            'ros': bool(be.ros is not None and be.ros.ok), 'ros_domain': getattr(be.ros, 'domain', None), 'presets': [[n, d] for n, d, _ in PRESETS],
            'summary': be.summary_rows(be.mode_sel), 'changes': be.change_labels(),
+           'changed_keys': [f'{UI_GROUP.get(g, g)}.{k}' for g, k in be._changes()],
+           'build_stage': list(getattr(be, 'build_stage', (0, 5))) if building else None,
            'test_name': be.test.get('name', '')}
     s = be.session
     if s is not None:

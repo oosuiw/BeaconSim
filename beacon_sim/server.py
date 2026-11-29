@@ -35,7 +35,7 @@ from .camera_isp import CameraISP, CamIspParams
 from .gnss import GnssParams
 from .evaluate import subscribe_eval
 from .modes import SETTINGS_VER, CondMixin, default_test
-from .session import RegressRun, TestSession, save_regression
+from .session import PRESETS, RegressRun, TestSession, save_regression
 from .godot_link import C, CameraModel, godot_env, robot_links_g, export_scene, godot_bin, project_dir, to_g, xform_g
 from .roadgen import RoadParams, generate
 from .ros_link import RosLink
@@ -112,6 +112,10 @@ class Backend(CondMixin):
         self.hold, self.hold_t = False, 0.0  # 새 장면을 화면이 불러오는 중이면 엔진 대기
         self.iparams = _pick(CamIspParams, self.base_cfg['camera'].get('isp', {}))
         self.isp = CameraISP(self.iparams)
+        self.toasts = []
+        self.undo_snap = None
+        self.build_stage = (0, 5)
+        self.view.setdefault('favorites', [])
         self._load_settings()
         if self.params.seed < 0:
             self.params.seed = 1
@@ -189,6 +193,45 @@ class Backend(CondMixin):
                        'view': self.view}, f, indent=1)
 
     # ---- 저장 (Autoware 맵 세트) / sim.yaml 적용
+    # ---- 사용자 경험: 토스트 · 되돌리기 스냅샷 · 항목 기본값
+    def toast(self, text, kind='info', undo=False):
+        """화면 위 짧은 알림 (kind: info | ok | warn | error | scc | celebrate). undo=True 면 되돌리기 스낵바"""
+        with self.log_lock:
+            self.toasts.append({'type': 'toast', 'text': str(text), 'kind': kind, 'undo': bool(undo)})
+
+    def snapshot(self):
+        return copy.deepcopy({'params': self.params, 'sparams': self.sparams, 'tparams': self.tparams,
+                              'eparams': self.eparams, 'gparams': self.gparams, 'iparams': self.iparams,
+                              'test': self.test, 'rand_map': self.rand_map, 'rand_scn': self.rand_scn,
+                              'gnss_override': self.gnss_override})
+
+    def remember(self, what):
+        """되돌릴 수 있게 지금 설정을 보관 (스낵바 '되돌리기')"""
+        self.undo_snap = (what, self.snapshot())
+
+    def undo(self):
+        if self.undo_snap is None:
+            return
+        what, snap = self.undo_snap
+        self.undo_snap = None
+        for k, v in snap.items():
+            setattr(self, k, v)
+        self.isp.p = self.iparams
+        self.toast(f'되돌림: {what}', 'ok')
+
+    def default_value(self, key):
+        """설정 항목 기본값: sim.yaml (없으면 코드 기본값)"""
+        grp, _, name = key.partition('.')
+        sec = {'map': ('map', RoadParams), 'scn': ('scenario', ScenarioParams), 'traffic': ('traffic', TrafficParams),
+               'env': ('environment', EnvParams), 'gnss': ('gnss', GnssParams), 'cam': (None, CamIspParams)}.get(grp)
+        if sec is None:
+            return None
+        ysec, cls = sec
+        base = self.base_cfg['camera'].get('isp', {}) if grp == 'cam' else self.base_cfg.get(ysec, {})
+        if name in base:
+            return base[name]
+        return getattr(cls(), name, None)
+
     def export_busy(self):
         return self.export_future is not None and not self.export_future.done()
 
@@ -212,9 +255,11 @@ class Backend(CondMixin):
                                 'resolved_environment': eng.env.to_dict(), 'scenario_summary': eng.scn.summary()},
                                f, allow_unicode=True, sort_keys=False)
             self.log('scenario.yaml 저장 (맵·시나리오·교통·환경)')
+            self.toast(f'저장 완료 → {out}', 'ok')
             return meta
         except Exception as e:      # noqa: BLE001
             self.log(f'저장 실패: {e}')
+            self.toast(f'저장 실패: {e}', 'error')
             raise
 
     def apply_sim_yaml(self):
@@ -268,10 +313,14 @@ class Backend(CondMixin):
                 shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else os.remove(p)
 
     def _build_job(self, cfg, map_too, model, parts, map_seq, world_seq):
-        if map_too:
+        if map_too:                           # 단계 표시: 도로 → 노면·구조물 → 센서·교통 → 장면 내보내기 → 화면
+            self.build_stage = (0, 5)
             model = generate(RoadParams(**cfg['map']))
+            self.build_stage = (1, 5)
             parts = scene.build_static(model)
+        self.build_stage = (2, 5)
         eng = SimEngine(cfg, self.robot_cfg, model=model, parts=parts, log=self.log)
+        self.build_stage = (3, 5)
         # 정적 장면(맵·비콘)은 맵마다 한 번만 쓰고, 같은 맵으로 재시작하면 Godot 도 그대로 재사용한다
         static = os.path.join(self.scene_dir, f'static_{map_seq}.glb')
         out = os.path.join(self.scene_dir, f'w{world_seq}')
@@ -322,6 +371,7 @@ class Backend(CondMixin):
             import traceback
             traceback.print_exc()
             self.log(f'생성 실패: {ex}')
+            self.toast(f'생성 실패: {ex}', 'error')
             return None
         if self.engine is not None and self.engine is not eng:
             self.engine.close()
@@ -663,6 +713,31 @@ class Server:
             be.restart(map_too=True)
         elif a == 'export':
             be.export_async()
+        elif a == 'undo':
+            be.undo()
+        elif a == 'reset_key' and arg:
+            dv = be.default_value(str(arg))
+            if dv is not None:
+                be.remember('기본값으로')
+                ui_schema.set_value(be, str(arg), dv)
+                be.toast(f'기본값으로 되돌림 ({dv})', 'info', undo=True)
+        elif a == 'fav_toggle' and arg:
+            fav = be.view.setdefault('favorites', [])
+            if arg in fav:
+                fav.remove(arg)
+                be.toast('즐겨찾기에서 뺌', 'info')
+            else:
+                fav.append(arg)
+                be.toast('즐겨찾기에 추가 — 사이드바 위에서 바로 이동', 'ok')
+        elif a == 'quick' and arg is not None:
+            name, ov = ui_schema.QUICK[int(arg)]
+            be.remember(f'프리셋 {name}')
+            be._apply_overrides(ov)
+            be.toast(f'{name} 조건 — 적용(재시작) 하면 반영', 'info', undo=True)
+        elif a == 'onboarding':
+            be.view['onboarded'] = False
+        elif a == 'onboarded':
+            be.view['onboarded'] = True
         elif a == 'apply_sim_yaml':
             be.apply_sim_yaml()
         elif a in ('light_warning', 'light_search') and be.engine is not None and be.mode in ('dev', 'test'):
@@ -672,6 +747,9 @@ class Server:
             got = be.engine.traffic.spawn(**ui_schema.spawn_args(be.spawn))
             if not got:
                 be.log('스폰 실패: 차로가 없거나 이 차종이 이미 2대 나와 있음')
+                be.toast('스폰 실패: 차로가 없거나 이 차종이 이미 2대 나와 있음', 'error')
+            else:
+                be.toast(f'스폰 {len(got)}대 — 결과는 교통 탭 카드·이벤트에', 'info')
             self.spawn_info_t = 0.0
         elif a == 'spawn_clear' and be.engine is not None:
             be.engine.traffic.clear_manual()
@@ -689,13 +767,20 @@ class Server:
         elif a == 'back':
             be.go_back()
         elif a == 'preset' and arg is not None:
+            be.remember('프리셋')
             be._apply_preset(int(arg))
+            be.toast(f'프리셋: {PRESETS[int(arg)][0]}', 'info', undo=True)
         elif a == 'load_yaml' and arg:
             try:
+                be.remember('시나리오 불러오기')
                 be.load_scenario_yaml(arg)
+                be.toast(f'시나리오 불러옴: {os.path.basename(arg)}', 'ok', undo=True)
             except Exception as e:      # noqa: BLE001
                 be.log(f'불러오기 실패: {e}')
+                be.toast(f'불러오기 실패: {e}', 'error')
         elif a == 'defaults':
+            be.remember('기본값 복원')
+            be.toast('모든 조건을 기본값으로', 'info', undo=True)
             be._apply_overrides({}, reset=True)
             be.test = default_test()
             be.gnss_override = {}
@@ -834,6 +919,10 @@ class Server:
                 be.log(f'[{ev[0]:.1f}s] {ev[3]}')
             elif ev[1] in ('crash', 'scc_lock', 'beacon_contact', 'beacon_damaged', 'spawn', 'manual'):
                 be.log(f'[{ev[0]:.1f}s] 차량 #{ev[2] if ev[2] >= 0 else "-"} {ev[3]}')
+                kind = {'crash': 'error', 'beacon_damaged': 'error', 'beacon_contact': 'warn', 'scc_lock': 'scc',
+                        'manual': 'ok'}.get(ev[1])
+                if kind:
+                    be.toast(ev[3], kind)
         self._send_sensors(snap)
         self._camera(snap)
 
@@ -945,6 +1034,9 @@ class Server:
     def send_logs(self):
         with self.be.log_lock:
             lines = list(self.be.log_lines)
+            toasts, self.be.toasts = self.be.toasts, []
+        for t in toasts:
+            self.send(t)
         new = lines[self.sent_log:] if self.sent_log <= len(lines) else lines
         if new:
             self.send({'type': 'log', 'lines': new})
@@ -991,6 +1083,7 @@ class Server:
                 self.cam_next_t, self.cam_pending = 0.0, None      # 새 엔진은 t=0 부터: 카메라 요청 시각도 처음부터
                 self.be._perf('생성 끝')
                 self.send_world(*w)
+                self.be.toast(f'맵·시나리오 준비 ({time.perf_counter() - getattr(self.be, "t_rebuild", time.perf_counter()):.1f} s)', 'ok')
                 self.be.isp.reseed(int(self.be.engine.scn.sp.seed))    # 실행마다 카메라 성격(노출 목표·화이트밸런스 등)
                 self.be._perf(f'world 전송 (대기열 {len(self.txq)}) {time.time():.3f}')
                 self.send({'type': 'info', 'info': ui_schema.info(self.be)})

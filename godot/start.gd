@@ -6,6 +6,7 @@ signal edited(k: String, v: Variant)
 signal action(name: String, arg: Variant)
 
 const K = preload("res://ui_kit.gd")
+const FX = preload("res://fx.gd")
 const Form = preload("res://form.gd")
 const MODES := [
 	["dev", K.I_WRENCH, "개발", "기능 검증", "센서 · TF · 상위 제어기 연동 디버깅. 실행 중에도 조건을 바꿔 바로 적용할 수 있습니다.",
@@ -43,6 +44,8 @@ var robot_log: Label
 var yaml_dialog: FileDialog
 var stl_dialog: FileDialog
 var sigs := {}
+
+var reg_celebrated := true      # 회귀 전체 통과 축하는 실행마다 한 번 (처음 연 화면의 지난 결과는 축하 안 함)
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -298,10 +301,27 @@ func _fill_reg_prog(rr) -> void:
 		return
 	var v := K.card(reg_prog)
 	if rr["running"]:
-		K.section(v, K.I_SPINNER, "실행 중 %d/%d · %d s" % [int(rr["done"]), int(rr["total"]), int(rr["elapsed"])], K.WARN)
+		var hh := HBoxContainer.new()
+		v.add_child(hh)
+		hh.add_child(FX.Spinner.new(20, K.WARN))
+		K.section(hh, K.I_SPINNER, "실행 중 %d/%d · %d s" % [int(rr["done"]), int(rr["total"]), int(rr["elapsed"])], K.WARN)
+		reg_celebrated = false
 	else:
 		var ok: bool = rr["code"] == 0
-		K.section(v, K.I_FLAG, "완료 · 통과 %d/%d" % [int(rr["npass"]), rr["rows"].size()], K.OK if ok else K.DANGER)
+		var hh := HBoxContainer.new()
+		v.add_child(hh)
+		if ok and int(rr["npass"]) == rr["rows"].size() and rr["rows"].size() > 0:
+			var cd := FX.CheckDraw.new(30, K.OK)
+			hh.add_child(cd)
+			if not reg_celebrated:                     # 전체 통과: 체크 그리기 + 컨페티 (한 번)
+				reg_celebrated = true
+				cd.play()
+				var cf := FX.Confetti.new()
+				add_child(cf)
+				cf.burst(Vector2(get_viewport_rect().size.x / 2.0, get_viewport_rect().size.y * 0.35))
+			else:
+				cd.t = 1.0
+		K.section(hh, K.I_FLAG, "완료 · 통과 %d/%d" % [int(rr["npass"]), rr["rows"].size()], K.OK if ok else K.DANGER)
 	var pb := ProgressBar.new()
 	pb.show_percentage = false
 	pb.custom_minimum_size = Vector2(0, 6)

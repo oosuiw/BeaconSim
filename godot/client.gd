@@ -8,6 +8,8 @@ const K = preload("res://ui_kit.gd")
 const Sidebar = preload("res://sidebar.gd")
 const StartScreen = preload("res://start.gd")
 const ResultDialog = preload("res://result_dialog.gd")
+const FX = preload("res://fx.gd")
+const UX = preload("res://ux.gd")
 
 const SENSOR_MASK := 1 | 2 | 8 | 16 | 32      # 센서 카메라: 오버레이(4) 빼고 전부
 const VIEW_KEYS := ["pandar", "tele", "radar", "radar_fov", "gnss", "camera", "labels", "vehicles", "scc", "robot",
@@ -89,6 +91,19 @@ var help_layer: Control
 var start_ui: Control
 var result_dlg: Control
 var mode_msg := {}
+var ux: Control                    # 토스트 · 스낵바 · 생성 단계 · 명령 팔레트 · 처음 안내
+var live_chip: Label
+var apply_btn: Button
+var side_btn: Button
+var dash_btn: Button
+var sidebar_open := true
+var auto_collapsed := false
+var onb_shown := false
+var quick_box: HFlowContainer
+var quick_sig := ""
+var last_counts := {}
+var world_deferred := false
+var defer_frames := 0
 var shot_path := ""
 var shot_at := -1.0
 var perf_t := 0.0
@@ -117,7 +132,7 @@ func start(a: Dictionary) -> void:
 	_on_resize()
 	tcp.connect_to_host("127.0.0.1", int(args.get("port", "0")))
 	if args.has("selftest"):
-		var t: Node = preload("res://selftest.gd").new()
+		var t: Node = (preload("res://uxtest.gd") if OS.get_environment("BEACONSIM_UXTEST") != "" else preload("res://selftest.gd")).new()
 		add_child(t)
 		t.run(self, args["selftest"])
 
@@ -168,6 +183,9 @@ func _net() -> void:
 	if n > 0:
 		var r := tcp.get_data(n)
 		rx.append_array(r[1])
+	if defer_frames > 0:              # 장면 읽기 전에 '화면' 단계와 막을 먼저 그리게 몇 프레임 기다림
+		defer_frames -= 1
+		return
 	var off := 0
 	var latest_state := {}
 	var latest_bin := PackedByteArray()
@@ -185,7 +203,17 @@ func _net() -> void:
 		if msg["type"] == "state":          # 상태는 마지막 것만 적용
 			latest_state = msg
 			latest_bin = bin
+		elif msg["type"] == "world" and not world_deferred:
+			# 장면 읽기(메인 스레드, 수 초)는 화면을 멈추게 한다 → 먼저 마지막 단계·가림막을 그린 뒤 다음 프레임에 읽음
+			world_deferred = true
+			defer_frames = 2
+			ux.set_build(true, 4, 5)
+			ux.curtain_cover()
+			off -= 8 + jl + bl
+			break
 		else:
+			if msg["type"] == "world":
+				world_deferred = false
 			_handle(msg, bin)
 		if BeaconWorld.perf and Time.get_ticks_msec() - t_h > 50:
 			print("SLOW handle %s %d ms" % [msg["type"], Time.get_ticks_msec() - t_h])
@@ -213,6 +241,11 @@ func _handle(m: Dictionary, bin: PackedByteArray) -> void:
 			sidebar.set_values(m["values"])
 			start_ui.set_values(m["values"])
 			_apply_view()
+			_apply_ux(m["values"])
+		"toast":
+			ux.toast(str(m["text"]), str(m.get("kind", "info")), bool(m.get("undo", false)))
+			if str(m.get("kind", "")) == "error" and _last_btn != null and is_instance_valid(_last_btn):
+				FX.shake(_last_btn)
 		"mode":
 			_on_mode(m)
 		"info":
@@ -249,7 +282,49 @@ func _on_edit(k: String, v: Variant) -> void:
 	if k.begins_with("view."):
 		_apply_view()
 
+var _last_btn: Control = null
+
+## 화면 경험 값: 움직임 줄이기 · 즐겨찾기 · 빠른 프리셋 · 카메라 창 크기 · 처음 안내
+func _apply_ux(v: Dictionary) -> void:
+	K.reduce_motion = bool(v.get("view.reduce_motion", false))
+	sidebar.set_favs(v.get("view.favorites", []))
+	var q: Array = v.get("quick", [])
+	if JSON.stringify(q) != quick_sig:
+		quick_sig = JSON.stringify(q)
+		for c in quick_box.get_children():
+			c.queue_free()
+		for i in range(q.size()):
+			var b := K.btn(str(q[i]), "빠른 프리셋: 조건 묶음을 한 번에 (적용하면 재시작, 스낵바로 되돌리기)")
+			b.add_theme_font_size_override("font_size", 12)
+			b.add_theme_stylebox_override("normal", K.panel_style(Color(K.TEAL, 0.12), 999, 9))
+			b.add_theme_stylebox_override("hover", K.panel_style(Color(K.TEAL, 0.24), 999, 9))
+			b.add_theme_color_override("font_color", K.TEAL)
+			var idx := i
+			b.pressed.connect(func(): _on_action("quick", idx))
+			quick_box.add_child(b)
+	var cs := int(v.get("view.cam_size", 1))
+	if cam_panel != null:
+		var tr: TextureRect = cam_panel.get_node("v/img")
+		var w: float = [360.0, 500.0, 760.0][clampi(cs, 0, 2)]
+		var c: Dictionary = hello.get("camera", {})
+		var ar: float = float(c.get("height", 1200)) / float(c.get("width", 1920))
+		tr.custom_minimum_size = Vector2(w, w * ar)
+		cam_panel.size = Vector2.ZERO
+	if not bool(v.get("view.onboarded", true)) and not onb_shown and shot_path == "" and not args.has("selftest"):
+		onb_shown = true
+		ux.show_onboarding()
+	elif bool(v.get("view.onboarded", true)):
+		onb_shown = false
+
 func _on_action(name: String, arg: Variant = null) -> void:
+	var fo := get_viewport().gui_get_focus_owner()
+	var hov := get_viewport().gui_get_hovered_control()
+	_last_btn = hov if hov is BaseButton else (fo if fo is BaseButton else null)
+	if name == "onboarding":
+		_send({"type": "action", "name": name, "arg": arg})
+		onb_shown = true
+		ux.show_onboarding()
+		return
 	if name == "cam":
 		_preset(str(arg))
 		return
@@ -266,9 +341,18 @@ func _on_mode(m: Dictionary) -> void:
 	start_ui.visible = home
 	sidebar.set_mode(m)
 	start_ui.set_mode(m)
-	if m.get("building", false) and not home:
-		loading.visible = true
-		loading.text = "맵·시나리오 생성 중..."
+	sidebar.set_changed(m.get("changed_keys", []))
+	var nch: int = m.get("changed_keys", []).size()
+	if apply_btn != null:
+		apply_btn.visible = nch > 0 and m.get("mode") in ["dev", "test"]
+		apply_btn.text = K.ic(K.I_ROTATE) + "  적용 (%d)" % nch
+		FX.pulse(apply_btn, apply_btn.visible, 0.6)
+	var bs = m.get("build_stage")
+	if m.get("building", false) and not home and typeof(bs) == TYPE_ARRAY:
+		loading.visible = false
+		if not ux.build_on:
+			sidebar.form.set_skeleton()
+		ux.set_build(true, int(bs[0]), int(bs[1]))
 	if m.get("result_new", false) and typeof(m.get("result")) == TYPE_DICTIONARY:
 		result_dlg.show_result(m["result"])
 
@@ -296,8 +380,8 @@ func _apply_view() -> void:
 
 # ================================================================== 월드
 func _on_world(m: Dictionary, bin: PackedByteArray) -> void:
-	loading.visible = true
-	loading.text = "장면 불러오는 중..."
+	loading.visible = false
+	ux.set_build(true, 4, 5)                           # 마지막 단계: 화면이 장면을 불러옴
 	var t_w := Time.get_ticks_msec()
 	if BeaconWorld.perf:
 		print("WORLD 받음 %.3f" % Time.get_unix_time_from_system())
@@ -335,6 +419,8 @@ func _on_world(m: Dictionary, bin: PackedByteArray) -> void:
 		PackedColorArray([K.AMBER, K.AMBER]))
 	lbl_acc.position = ap + Vector3(0, 6.6, 0)
 	loading.visible = false
+	ux.set_build(false)
+	ux.curtain_reveal()                                # 가림막이 서서히 걷히며 새 장면이 드러남
 	_preset("beacon")
 	BeaconWorld.tlog("구성 끝", t_w)
 	await get_tree().process_frame
@@ -771,6 +857,91 @@ func _set_follow(on: bool) -> void:
 	follow = on
 	sidebar.set_widget("view.follow", follow)
 
+func _input(ev: InputEvent) -> void:
+	if not (ev is InputEventKey and ev.pressed and not ev.echo):
+		return
+	var kk := ev as InputEventKey
+	if kk.ctrl_pressed and kk.physical_keycode == KEY_K:
+		get_viewport().set_input_as_handled()
+		if ux.pal.visible:
+			ux.close_palette()
+		else:
+			_open_palette()
+	elif kk.ctrl_pressed and kk.physical_keycode == KEY_F and not start_ui.visible:
+		get_viewport().set_input_as_handled()
+		if not sidebar_open:
+			_set_sidebar(true)
+		sidebar.focus_search()
+	elif kk.ctrl_pressed and kk.physical_keycode == KEY_B and not start_ui.visible:
+		get_viewport().set_input_as_handled()
+		_set_sidebar(not sidebar_open)
+	elif kk.physical_keycode == KEY_ESCAPE and sidebar.search.has_focus():
+		sidebar.search.text = ""
+		sidebar._on_search("")
+		sidebar.search.release_focus()
+
+## 사이드바 접기·펴기: 옆으로 미끄러짐
+func _set_sidebar(on: bool) -> void:
+	sidebar_open = on
+	var t := FX.tw(sidebar, true)
+	if on:
+		sidebar.visible = true
+		t.tween_property(sidebar, "position:x", 0.0, FX.d(FX.DUR_L))
+		t.tween_property(sidebar, "modulate:a", 1.0, FX.d(FX.DUR_M))
+	else:
+		t.tween_property(sidebar, "position:x", -Sidebar.WIDTH, FX.d(FX.DUR_L))
+		t.tween_property(sidebar, "modulate:a", 0.0, FX.d(FX.DUR_L))
+		t.chain().tween_callback(func(): sidebar.visible = false)
+
+func _set_dash(on: bool) -> void:
+	if on:
+		FX.fade_in(dash_panel, FX.DUR_M)
+	else:
+		FX.fade_out(dash_panel, FX.DUR_M)
+
+## 명령 팔레트 항목: 동작 · 시점 · 탭 이동 · 빠른 프리셋 · 설정 (검색어로 거름)
+func _palette_items() -> Array:
+	var it: Array = []
+	var A := func(label: String, hint: String, icon: int, f: Callable): it.append({"label": label, "hint": hint, "icon": icon, "cmd": f})
+	A.call("재생 / 일시정지", "Space", K.I_PLAY, _toggle_pause)
+	A.call("시나리오 재시작", "R", K.I_ROTATE, func(): _on_action("restart"))
+	A.call("맵 재생성", "G", K.I_MAP, func(): _on_action("regen_map"))
+	A.call("수동 스폰", "N · 교통 탭 설정", K.I_CAR, func(): _on_action("spawn"))
+	A.call("수동 스폰 차량 지우기", "", K.I_XMARK, func(): _on_action("spawn_clear"))
+	A.call("저장 + 맵 검증", "저장 탭", K.I_FILE, func(): _on_action("export"))
+	A.call("센서타워 펴기 / 접기", "U", K.I_TOWER, func(): _on_action("mast"))
+	A.call("경광등 켜기 / 끄기", "L", K.I_WARN, func(): _on_action("light_warning"))
+	A.call("서치라이트 켜기 / 끄기", "K", K.I_BULB, func(): _on_action("light_search"))
+	A.call("시점: 비콘", "1", K.I_CAMERA, func(): _preset("beacon"))
+	A.call("시점: 전체", "2", K.I_CAMERA, func(): _preset("overview"))
+	A.call("시점: 터널", "3", K.I_CAMERA, func(): _preset("tunnel"))
+	A.call("비콘 따라가기", "F", K.I_BULLSEYE, func(): _set_follow(not follow))
+	A.call("사이드바 접기 / 펴기", "Ctrl+B", K.I_LIST, func(): _set_sidebar(not sidebar_open))
+	A.call("움직임 줄이기 켜기 / 끄기", "보기 탭", K.I_SLIDERS, func(): _on_edit("view.reduce_motion", not K.reduce_motion))
+	A.call("처음 사용 안내", "", K.I_INFO, func(): _on_action("onboarding"))
+	A.call("조작 도움말", "F1", K.I_QUESTION, func(): help_layer.visible = true)
+	A.call("시작 화면 (모드 변경)", "", K.I_HOUSE, func(): _on_action("home"))
+	for i in range(sidebar.tab_btns.size()):
+		var idx := i
+		A.call("탭: " + sidebar.tab_btns[i].text.split("  ")[-1], "사이드바", K.I_CHEV_R, func():
+			if not sidebar_open:
+				_set_sidebar(true)
+			sidebar.select_tab(idx))
+	var q: Array = sidebar.vals.get("quick", [])
+	for i in range(q.size()):
+		var idx := i
+		A.call("빠른 프리셋: " + str(q[i]), "되돌리기 가능", K.I_FLAG, func(): _on_action("quick", idx))
+	for e in sidebar.form.index:
+		var ee: Dictionary = e
+		A.call("설정: " + str(e["label"]), str(e["key"]), K.I_SLIDERS, func():
+			if not sidebar_open:
+				_set_sidebar(true)
+			sidebar.form.reveal(ee))
+	return it
+
+func _open_palette() -> void:
+	ux.open_palette(_palette_items)
+
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.pressed:
 		get_viewport().gui_release_focus()
@@ -928,13 +1099,19 @@ func _process(dt: float) -> void:
 ## 사이드바 오른쪽 영역 기준으로 재생 바 가운데 정렬, 패널이 사이드바를 가리지 않게
 func _layout() -> void:
 	var vs := get_viewport().get_visible_rect().size
-	var sw: float = Sidebar.WIDTH
-	sidebar.position = Vector2.ZERO
-	sidebar.size = Vector2(sw, vs.y)
+	if vs.x < 1250 and not auto_collapsed and sidebar_open:        # 좁은 창: 사이드바 자동 접기 (한 번)
+		auto_collapsed = true
+		_set_sidebar(false)
+	var sw: float = Sidebar.WIDTH * sidebar.scale.x if sidebar.visible else 0.0
+	ux.left = sw
+	sidebar.size = Vector2(Sidebar.WIDTH, vs.y)
 	playbar.size = Vector2.ZERO
-	playbar.position = Vector2(maxf(sw + (vs.x - sw - playbar.size.x) / 2.0, sw + 8), 12)
+	var avail := vs.x - sw - 24
+	var ps := minf(1.0, avail / maxf(playbar.size.x, 1.0))   # 좁으면 재생 바를 줄여 한 줄에 다 보이게
+	playbar.scale = Vector2(ps, ps)
+	playbar.position = Vector2(maxf(sw + (vs.x - sw - playbar.size.x * ps) / 2.0, sw + 8), 12)
 	dash_panel.size = Vector2(dash_panel.custom_minimum_size.x, 0)
-	dash_panel.position = Vector2(vs.x - dash_panel.size.x - 12, playbar.position.y + playbar.size.y + 12)
+	dash_panel.position = Vector2(vs.x - dash_panel.size.x - 12, playbar.position.y + playbar.size.y * ps + 12)
 	cam_panel.position = Vector2(maxf(vs.x - cam_panel.size.x - 12, sw + 12), vs.y - cam_panel.size.y - 12)
 	loading.position = Vector2(sw + (vs.x - sw - loading.size.x) / 2.0, vs.y / 2.0)
 
@@ -994,6 +1171,16 @@ func _build_ui() -> void:
 	result_dlg = ResultDialog.new()
 	result_dlg.action.connect(_on_action)
 	ui.add_child(result_dlg)
+	ux = UX.new()
+	ux.action.connect(_on_action)
+	ui.add_child(ux)
+	# 빠른 프리셋 칩 (사이드바 검색창 아래)
+	quick_box = HFlowContainer.new()
+	quick_box.add_theme_constant_override("h_separation", 4)
+	quick_box.add_theme_constant_override("v_separation", 4)
+	var sv: VBoxContainer = sidebar.search.get_parent()
+	sv.add_child(quick_box)
+	sv.move_child(quick_box, sidebar.search.get_index() + 1)
 
 func _build_playbar() -> void:
 	playbar = PanelContainer.new()
@@ -1003,6 +1190,11 @@ func _build_playbar() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	playbar.add_child(h)
+	side_btn = K.btn(K.ic(K.I_LIST), "사이드바 접기 / 펴기 (Ctrl+B)")
+	side_btn.pressed.connect(func(): _set_sidebar(not sidebar_open))
+	h.add_child(side_btn)
+	live_chip = K.chip("", K.OK)                        # 실행 중 / 일시정지 (점이 숨 쉬듯)
+	h.add_child(live_chip)
 	btn_pause = K.primary(K.btn(K.ic(K.I_PAUSE), "재생 / 일시정지 (Space)"))
 	btn_pause.pressed.connect(_toggle_pause)
 	h.add_child(btn_pause)
@@ -1028,6 +1220,7 @@ func _build_playbar() -> void:
 	lbl_cmd.tooltip_text = "비콘 이동 명령 출처: /cmd_vel(상위 제어기) 우선, 없으면 방향키"
 	lbl_cmd.mouse_filter = Control.MOUSE_FILTER_PASS
 	lbl_ros = K.chip("", K.MUTED)
+	lbl_ros.mouse_filter = Control.MOUSE_FILTER_PASS
 	for l in [lbl_time, lbl_env, lbl_cmd, lbl_ros]:
 		h.add_child(l)
 	h.add_child(VSeparator.new())
@@ -1039,6 +1232,18 @@ func _build_playbar() -> void:
 		t.toggled.connect(func(on): _on_edit("view." + key, on))
 		toggles[key] = t
 		h.add_child(t)
+	apply_btn = K.btn("", "바뀐 조건으로 재시작해서 적용 (R)")
+	K.primary(apply_btn)
+	apply_btn.visible = false
+	apply_btn.pressed.connect(func(): _on_action("restart"))
+	h.add_child(apply_btn)
+	dash_btn = K.btn(K.ic(K.I_GAUGE), "대시보드 접기 / 펴기", true)
+	dash_btn.button_pressed = true
+	dash_btn.toggled.connect(func(on): _set_dash(on))
+	h.add_child(dash_btn)
+	var pb := K.btn(K.ic(K.I_SLIDERS), "명령 팔레트 (Ctrl+K): 모든 명령·설정을 이름으로 찾아 실행")
+	pb.pressed.connect(_open_palette)
+	h.add_child(pb)
 	var hb := K.btn(K.ic(K.I_QUESTION), "조작 도움말 (F1)")
 	hb.pressed.connect(func(): help_layer.visible = true)
 	h.add_child(hb)
@@ -1070,10 +1275,19 @@ func _build_dashboard() -> void:
 	var dmg := K.chip("", K.DANGER)
 	dash["damage"] = dmg
 	v.add_child(dmg)
+	var mh := HBoxContainer.new()                     # 센서타워: 원형 진행 + 상태
+	mh.add_theme_constant_override("separation", 6)
+	mh.visible = false
+	v.add_child(mh)
+	var mr := FX.Ring.new(26, K.OK)
+	dash["mast_ring"] = mr
+	mh.add_child(mr)
 	var mc := K.chip("", K.OK)
-	mc.visible = false
+	mc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	dash["mast"] = mc
-	v.add_child(mc)
+	dash["mast_row"] = mh
+	mh.add_child(mc)
 	var lr := HBoxContainer.new()              # 비콘 조명 켜기/끄기 (눌림 = 켜짐)
 	lr.add_theme_constant_override("separation", 6)
 	v.add_child(lr)
@@ -1191,7 +1405,9 @@ func _build_help() -> void:
 	for it in [["↑ / ↓", "비콘 전진 / 후진 (ROS /cmd_vel이 오면 그쪽 우선)"], ["← / →", "비콘 회전"],
 			["좌클릭 드래그", "시점 회전"], ["우클릭 드래그", "시점 이동 (따라가기 해제)"], ["휠", "확대 / 축소"],
 			["F", "비콘 따라가기"], ["1  2  3", "비콘 / 전체 / 터널 시점"], ["Space", "일시정지 / 재생"],
-			["R", "시나리오 재시작"], ["G", "맵 재생성"], ["U", "센서타워 펴기 / 접기"], ["L", "경광등 켜기 / 끄기"], ["K", "서치라이트 켜기 / 끄기"], ["N", "수동 스폰 (개발 모드, 교통 탭 설정)"], ["F1", "도움말"]]:
+			["R", "시나리오 재시작"], ["G", "맵 재생성"], ["U", "센서타워 펴기 / 접기"], ["L", "경광등 켜기 / 끄기"], ["K", "서치라이트 켜기 / 끄기"], ["N", "수동 스폰 (개발 모드, 교통 탭 설정)"],
+			["Ctrl+K", "명령 팔레트 (모든 명령·설정 찾기)"], ["Ctrl+F", "설정 검색"], ["Ctrl+B", "사이드바 접기 / 펴기"],
+			["우클릭 (설정 항목)", "기본값으로 · 즐겨찾기"], ["F1", "도움말"]]:
 		var c := K.chip(it[0], K.ACCENT)
 		c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		c.custom_minimum_size = Vector2(130, 0)
@@ -1209,31 +1425,38 @@ func _update_ui() -> void:
 	for b in speed_btns:
 		b.set_pressed_no_signal(absf(float(b.get_meta("rtf")) - float(st.get("rtf", 1.0))) < 1e-3)
 	lbl_time.text = "%s  %.1f s · RTF %.2f" % [K.ic(K.I_CLOCK), float(st["t"]), float(st["rtf_meas"])]
+	live_chip.text = (K.ic(K.I_CIRCLE) + "  실행") if not paused else (K.ic(K.I_PAUSE) + "  정지")
+	K.set_chip_color(live_chip, K.OK if not paused else K.MUTED)
+	FX.pulse(live_chip, not paused, 0.55, 1.6)
 	lbl_env.text = K.ic(_env_icon()) + "  " + str(world_msg.get("env_label", ""))
 	var src: String = st["cmd_src"]
-	lbl_cmd.text = K.ic(K.I_GAMEPAD) + "  명령 " + src
+	lbl_cmd.text = K.ic(K.I_GAMEPAD) + ("  " + src if src != "-" else "")
 	K.set_chip_color(lbl_cmd, K.OK if src != "-" else K.MUTED)
 	var ros: bool = st.get("ros", false)
-	lbl_ros.text = K.ic(K.I_LINK) + (("  ROS2 · 도메인 %s" % str(hello.get("ros_domain"))) if ros else "  ROS2 없음")
+	lbl_ros.text = K.ic(K.I_LINK) + (("  ROS2 · %s" % str(hello.get("ros_domain"))) if ros else "")
+	lbl_ros.tooltip_text = ("ROS2 연동 · 도메인 %s" % str(hello.get("ros_domain"))) if ros else "ROS2 없음 (단독 실행)"
 	K.set_chip_color(lbl_ros, K.ACCENT if ros else K.MUTED)
-	dash["v"].text = "%+.1f m/s" % float(st["v"])
-	dash["acc"].text = "%.0f m" % float(st["acc_dist"])
+	FX.roll(dash["v"], float(st["v"]), "%+.1f m/s", 0.15)
+	FX.roll(dash["acc"], float(st["acc_dist"]), "%.0f m", 0.15)
 	var g = st.get("gnss")
 	dash["gnss"].visible = typeof(g) == TYPE_DICTIONARY
 	if typeof(g) == TYPE_DICTIONARY:
 		dash["gnss"].text = "%s  GNSS %s · σ %.2f m" % [K.ic(K.I_SAT), g["name"], float(g["hacc"])]
 		var gc := {4: K.OK, 5: K.WARN, 1: K.AMBER, 0: K.DANGER}
 		K.set_chip_color(dash["gnss"], gc.get(int(g["status"]), K.MUTED))
+		FX.pulse(dash["gnss"], int(g["status"]) in [0, 1])            # 단독 측위·신호 없음: 깜빡여 경고
 	if st.get("damaged", false):
 		dash["damage"].text = K.ic(K.I_BURST) + "  비콘 파손 — 명령 무시"
 		K.set_chip_color(dash["damage"], K.DANGER)
 		dash["damage"].visible = true
+		FX.pulse(dash["damage"], true)
 	elif st.get("contact") != null:
 		dash["damage"].text = K.ic(K.I_HAND) + "  접촉: " + str(st["contact"])
 		K.set_chip_color(dash["damage"], K.WARN)
 		dash["damage"].visible = true
 	else:
 		dash["damage"].visible = false
+		FX.pulse(dash["damage"], false)
 	var oe = st.get("odom_err")
 	if typeof(oe) == TYPE_ARRAY:
 		dash["odom"].text = "휠 오도메트리 오차 %.2f m · %.1f°" % [float(oe[0]), rad_to_deg(float(oe[1]))]
@@ -1242,11 +1465,12 @@ func _update_ui() -> void:
 	if typeof(lo) == TYPE_DICTIONARY:
 		btn_warn.set_pressed_no_signal(bool(lo["warning"]))
 		btn_search.set_pressed_no_signal(bool(lo["search"]))
+		FX.pulse(btn_warn, bool(lo["warning"]), 0.7, 0.8)
 	# 접이식 센서타워
 	var ms = st.get("mast")
 	var has_mast := typeof(ms) == TYPE_DICTIONARY
 	btn_mast.visible = has_mast
-	dash["mast"].visible = has_mast
+	dash["mast_row"].visible = has_mast
 	if has_mast:
 		var frac := float(ms["frac"])
 		var deploying := int(ms["target"]) == 1
@@ -1263,13 +1487,18 @@ func _update_ui() -> void:
 			col = K.WARN
 		dash["mast"].text = K.ic(K.I_UP if deploying else K.I_DOWN) + "  " + txt
 		K.set_chip_color(dash["mast"], col)
+		dash["mast_ring"].col = col
+		dash["mast_ring"].set_value(frac)
 		btn_mast.text = K.ic(K.I_DOWN if deploying else K.I_UP) + ("  접기" if deploying else "  펴기")
 	var c: Dictionary = st["counts"]
-	dash["active"].text = str(int(st["n_active"]))
+	FX.roll(dash["active"], float(st["n_active"]), "%d", 0.25)
 	for k in ["noticed", "lane_change", "brake", "scc_lock"]:
-		dash[k].text = str(int(c.get(k, 0)))
-	dash["scc_follow"].text = str(int(st["scc_follow"]))
+		FX.roll(dash[k], float(c.get(k, 0)), "%d")
+	FX.roll(dash["scc_follow"], float(st["scc_follow"]), "%d", 0.25)
 	var crash := int(c.get("crash", 0))
+	if crash > int(last_counts.get("crash", 0)):
+		FX.pop(dash["crash"], 1.25)
+	last_counts = c
 	dash["crash"].text = "%s  추돌 %d  ·  비콘 추돌 %d" % [K.ic(K.I_BURST if crash else K.I_CHECK), crash,
 		int(c.get("beacon_hit", 0))]
 	K.set_chip_color(dash["crash"], K.DANGER if crash else K.OK)

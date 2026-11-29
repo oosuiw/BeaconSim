@@ -76,6 +76,11 @@ const I_BULB := 0xf0eb
 const I_DOWN := 0xf063
 const ICONS := {"road": I_ROAD, "burst": I_BURST, "car": I_CAR, "cloud": I_CLOUD, "stopwatch": I_STOPWATCH}
 
+static var reduce_motion := false        # 움직임 줄이기 (view.reduce_motion)
+
+static func dur(t: float) -> float:
+	return 0.001 if reduce_motion else t
+
 static func ic(code: int) -> String:
 	return String.chr(code)
 
@@ -233,7 +238,18 @@ static func btn(text: String, tip := "", toggle := false) -> Button:
 	b.tooltip_text = tip
 	b.toggle_mode = toggle
 	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	press_fx(b)
 	return b
+
+## 버튼 눌림: 누르면 살짝 작아지고(0.96) 떼면 돌아옴 (움직임 줄이기면 없음)
+static func press_fx(b: BaseButton) -> void:
+	b.resized.connect(func(): b.pivot_offset = b.size / 2.0)
+	b.button_down.connect(func():
+		if not reduce_motion:
+			b.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(b, "scale", Vector2(0.96, 0.96), 0.08))
+	b.button_up.connect(func():
+		b.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(b, "scale", Vector2.ONE, dur(0.22)))
 
 static func primary(b: Button) -> Button:
 	b.add_theme_stylebox_override("normal", panel_style(Color(ACCENT, 0.85), 8, 10))

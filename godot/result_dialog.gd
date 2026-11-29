@@ -4,6 +4,7 @@ extends Control
 signal action(name: String, arg: Variant)
 
 const K = preload("res://ui_kit.gd")
+const FX = preload("res://fx.gd")
 
 var box: VBoxContainer
 var font_bold: Font
@@ -35,9 +36,15 @@ func show_result(r: Dictionary) -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	box.add_child(h)
-	var big := K.label(K.ic(K.I_CHECK if ok else K.I_XCIRCLE) + "  " + ("PASS" if ok else "FAIL"), K.OK if ok else K.DANGER, 26)
+	if ok:                                              # 합격: 원이 차오르고 체크가 그려짐
+		var cd := FX.CheckDraw.new(44, K.OK)
+		h.add_child(cd)
+		cd.play()
+	var big := K.label((("" if ok else K.ic(K.I_XCIRCLE) + "  ")) + ("PASS" if ok else "FAIL"), K.OK if ok else K.DANGER, 26)
 	big.set_meta("bold", true)
 	h.add_child(big)
+	if not ok:
+		FX.shake(big, 8.0)
 	var sub := K.label("%s · %s · %s s%s" % [r["name"], r["reason"], str(r["sim_time"]),
 		"" if r["complete"] else " · 시험 시간 전 종료 (참고용)"], K.MUTED, 14)
 	sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -99,6 +106,7 @@ func show_result(r: Dictionary) -> void:
 	if font_bold:
 		_bold(box)
 	visible = true
+	FX.fade_in(self, FX.DUR_M)
 
 func _bold(n: Node) -> void:
 	for c in n.get_children():
