@@ -66,5 +66,11 @@
   "oil_0.png",
   "oil_1.png",
   "oil_2.png"
+ ],
+ "puddle": [
+  "puddle_0.png",
+  "puddle_1.png",
+  "puddle_2.png",
+  "puddle_3.png"
  ]
 }

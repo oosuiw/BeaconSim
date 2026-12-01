@@ -87,9 +87,26 @@ def oil(k):
     cv2.imwrite(os.path.join(OUT, f'oil_{k}.png'), np.dstack([rgb, (np.clip(a, 0, 1) * 255).astype(np.uint8)]))
 
 
+def puddle(k):
+    """물웅덩이: 알파 = 가장자리가 들쭉날쭉한 덩어리, 색 = 어두운 물, ORM (G = 거칠기 거의 0) → 하늘·주변 반사"""
+    s = 512
+    n = fbm(s, s, 300 + k, 6, 2)
+    yy, xx = np.mgrid[0:s, 0:s] / s - 0.5
+    r = np.hypot(xx * (1.0 + 0.6 * (k % 2)), yy * (1.0 + 0.4 * ((k + 1) % 2)))
+    a = np.clip((0.40 - r + 0.30 * (n - 0.5)) / 0.04, 0, 1)
+    rgb = np.dstack([np.full((s, s), 12), np.full((s, s), 12), np.full((s, s), 13)]).astype(np.uint8)
+    cv2.imwrite(os.path.join(OUT, f'puddle_{k}.png'), np.dstack([rgb, (a * 235).astype(np.uint8)]))
+    orm = np.dstack([np.full((s, s), 0), np.full((s, s), 6), np.full((s, s), 255)]).astype(np.uint8)   # BGR: B=금속 0, G=거칠기, R=AO
+    orm[..., 0] = 0
+    cv2.imwrite(os.path.join(OUT, f'puddle_{k}_orm.png'), orm)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    meta = {'damage': damage(sys.argv[1]), 'skid': 'skid.png', 'oil': [f'oil_{k}.png' for k in range(3)]}
+    meta = {'damage': damage(sys.argv[1]), 'skid': 'skid.png', 'oil': [f'oil_{k}.png' for k in range(3)],
+            'puddle': [f'puddle_{k}.png' for k in range(4)]}
+    for k in range(4):
+        puddle(k)
     skid()
     for k in range(3):
         oil(k)

@@ -103,18 +103,22 @@ class CameraISP:
         rim = np.zeros((H, W), np.float32)
         # 굴절: 물방울 안은 둘레 풍경이 뒤집혀 작게 보임 → 1/4 해상도 원천 좌표 (방울 중심 기준 반전·축소, 조금 위쪽)
         h4, w4 = H // 4, W // 4
-        mx, my = np.meshgrid(np.arange(w4, dtype=np.float32), np.arange(h4, dtype=np.float32))
+        gx, gy = np.meshgrid(np.arange(w4, dtype=np.float32), np.arange(h4, dtype=np.float32))
+        mx, my = gx.copy(), gy.copy()
+        m4 = np.zeros((h4, w4), np.uint8)                      # 이미 다른 방울이 차지한 자리 (겹치면 먼저 그린 방울 유지)
         for _ in range(n):
             cx, cy = int(r.uniform(0, W)), int(r.uniform(0, H))
             rad = int(r.uniform(6, 30) * W / 1920.0 * (0.6 + self.rain))
             ax = (rad, int(rad * r.uniform(0.8, 1.4)))
             cv2.ellipse(m, (cx, cy), ax, 0, 0, 360, 1.0, -1, cv2.LINE_AA)
             cv2.ellipse(rim, (cx, cy), ax, 0, 0, 360, 1.0, max(1, rad // 6), cv2.LINE_AA)
-            x0, x1 = max((cx - ax[0]) // 4, 0), min((cx + ax[0]) // 4 + 1, w4)
-            y0, y1 = max((cy - ax[1]) // 4, 0), min((cy + ax[1]) // 4 + 1, h4)
             c4x, c4y, k = cx / 4.0, cy / 4.0, 2.5
-            mx[y0:y1, x0:x1] = c4x - (mx[y0:y1, x0:x1] - c4x) * k
-            my[y0:y1, x0:x1] = c4y - (my[y0:y1, x0:x1] - c4y) * k - ax[1] / 4.0 * 1.5
+            el = np.zeros((h4, w4), np.uint8)
+            cv2.ellipse(el, (cx // 4, cy // 4), (max(ax[0] // 4 + 1, 1), max(ax[1] // 4 + 1, 1)), 0, 0, 360, 1, -1)
+            sel = (el > 0) & (m4 == 0)
+            mx[sel] = c4x - (gx[sel] - c4x) * k                 # 원래 격자 기준 (겹친 방울이 좌표를 두 번 바꾸지 않게)
+            my[sel] = c4y - (gy[sel] - c4y) * k - ax[1] / 4.0 * 1.5
+            m4 |= el
         m = cv2.GaussianBlur(m, (0, 0), 1.5)
         rim = cv2.GaussianBlur(rim, (0, 0), 1.0) * m
         return m[..., None], rim[..., None], mx, my

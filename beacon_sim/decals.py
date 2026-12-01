@@ -100,6 +100,35 @@ def map_decals(m):
     return out
 
 
+def puddle_decals(m, env, seed):
+    """젖은 노면 물웅덩이 (env.wet > 0.25): 바퀴 자국 사이·가장자리 낮은 곳, 젖은 정도에 비례 (터널 안 제외)"""
+    wet = float(getattr(env, 'wet', 0.0))
+    if not available() or wet <= 0.25:
+        return []
+    meta = _meta()
+    if 'puddle' not in meta:
+        return []
+    rng = np.random.default_rng(int(seed) * 7411 + 5)
+    p = m.params
+    out = []
+    s = float(rng.uniform(0, 40))
+    while s < m.length - 5:
+        s += float(rng.exponential(60.0 / wet))
+        if m.in_tunnel(s, margin=5) or s >= m.length - 5:
+            continue
+        side = int(rng.choice([-1, 1]))
+        lane = int(rng.integers(p.lanes))
+        tc = m.lane_center_t(lane, side)
+        t = tc + float(rng.choice([0.0, -0.9, 0.9, -1.6, 1.6], p=[0.15, 0.25, 0.25, 0.175, 0.175])) + float(rng.normal(0, 0.15))
+        L = float(rng.uniform(0.8, 3.5)) * (0.6 + 0.6 * wet)
+        k = int(rng.integers(len(meta['puddle'])))
+        name = meta['puddle'][k]
+        out.append({'tex': _tex(name), 'normal': None, 'orm': _tex(name.replace('.png', '_orm.png')),
+                    'T': _pose(m, s, t, float(rng.uniform(-0.3, 0.3))), 'len': L, 'wid': L * float(rng.uniform(0.35, 0.7)),
+                    'alpha': float(np.clip(0.55 + 0.45 * wet, 0, 1))})
+    return out
+
+
 def accident_decals(m, scn):
     """사고 차 뒤 급제동 자국 + 차 주변 얼룩 (scn: traffic.Scenario)"""
     if not available():

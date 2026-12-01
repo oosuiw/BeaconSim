@@ -534,6 +534,8 @@ func _build_decals(d: Dictionary) -> void:
 		dc.texture_albedo = tex
 		if e.get("normal") != null:
 			dc.texture_normal = _file_tex(str(e["normal"]))
+		if e.get("orm") != null:                      # 물웅덩이: 거칠기 거의 0 → 반사 (SSR)
+			dc.texture_orm = _file_tex(str(e["orm"]))
 		var sz: Array = e["size"]
 		dc.size = Vector3(float(sz[0]), 0.8, float(sz[1]))
 		dc.modulate = Color(1, 1, 1, float(e.get("alpha", 1.0)))
