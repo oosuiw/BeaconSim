@@ -311,12 +311,14 @@ SIGNAL_COL = (0.06, 0.06, 0.07)          # 신호등·장치 몸체 (짙은 회�
 
 
 def _prop(name):
-    """소품 glb → [(v (N,3) glTF 축, f, 면 색 (M,3) 0~1)] (캐시)"""
+    """소품 glb → [(v (N,3) glTF 축, f, 면 색 (M,3) 0~1)] (캐시). debris-* 는 Car Kit 폴더 (팔레트가 다름)"""
     if name not in _PROP_CACHE:
         import cv2
         from . import glb_load
-        g = glb_load.load(__import__('os').path.join(_PROP_DIR, name + '.glb'))
-        tex = cv2.imread(__import__('os').path.join(_PROP_DIR, 'Textures', 'colormap.png'))[..., ::-1] / 255.0
+        os_ = __import__('os')
+        d = os_.path.join(os_.path.dirname(_PROP_DIR), 'kenney_car') if name.startswith('debris-') else _PROP_DIR
+        g = glb_load.load(os_.path.join(d, name + '.glb'))
+        tex = cv2.imread(os_.path.join(d, 'Textures', 'colormap.png'))[..., ::-1] / 255.0
         th, tw = tex.shape[:2]
         out = []
         for p in g['prims']:
@@ -852,7 +854,9 @@ def vehicle_mesh(kind, length, width, height, model='', variant=0):
     return np.concatenate(mb.v).astype(np.float32), np.concatenate(mb.f).astype(np.int32)
 
 
-_PROP_GLB = {'cone': 'construction-cone', 'barrier_prop': 'construction-barrier', 'warn_light': 'construction-light'}
+_PROP_GLB = {'cone': 'construction-cone', 'barrier_prop': 'construction-barrier', 'warn_light': 'construction-light',
+             'debris_bumper': 'debris-bumper', 'debris_door': 'debris-door', 'debris_tire': 'debris-tire',
+             'debris_spoiler': 'debris-spoiler-a', 'debris_plate': 'debris-plate-a'}       # 파편: Kenney Car Kit (CC0)
 
 
 def _prop_mesh(kind, length, width, height):
@@ -867,6 +871,14 @@ def _prop_mesh(kind, length, width, height):
     lo, hi = V.min(0), V.max(0)
     if kind == 'barrier_prop':                                      # glTF 에서 긴 쪽이 z → 로컬 y. 전방(x) 으로 돌림
         V = V[:, [1, 0, 2]] * [1, -1, 1]
+        lo, hi = V.min(0), V.max(0)
+    elif kind.startswith('debris_'):                                # 파편: 땅에 눕힘 (가장 긴 축 = x, 가장 얇은 축 = z)
+        o = np.argsort(-(hi - lo))
+        R = np.zeros((3, 3))
+        R[np.arange(3), o] = 1.0
+        if np.linalg.det(R) < 0:
+            R[1] *= -1
+        V = V @ R.T
         lo, hi = V.min(0), V.max(0)
     ctr = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
     V = (V - ctr) * (np.array([length, width, height]) / np.maximum(hi - lo, 1e-6))

@@ -109,7 +109,7 @@ def objects(e, T_wb, max_range=430.0):
     """주행 차량(치수 배율 반영) + 사고 차량 → OBJ_DTYPE 배열 (base_link)"""
     from beacon_sim import vehicles
     from beacon_sim.gt import TRAILER_ID0, vehicle_objects
-    from beacon_sim.traffic import PROP_KINDS
+    from beacon_sim.traffic import NONVEH_KINDS as PROP_KINDS   # 소품·파편: 차량 정답 아님
     inv = np.linalg.inv(T_wb)
     rows = []
     sc = e.npc_scale

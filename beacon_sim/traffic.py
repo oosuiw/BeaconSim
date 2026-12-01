@@ -48,6 +48,7 @@ class ScenarioParams:
     accident_type: str = 'basic'  # basic(차로 1대 + 옆 차로·길어깨) | chain(연쇄 추돌) | truck(대형차가 차로를 비스듬히 막음) | random
     pedestrians: int = 0          # 사고 운전자(보행자) 수 0~4, -1 = 랜덤(0~2)
     p_ped_in_lane: float = 0.3    # 보행자가 길어깨가 아니라 차로 위(사고 차 옆)에 서 있을 확률
+    debris: int = -1              # 사고 파편 (범퍼·문·타이어·스포일러·판재): 1 = 놓음, 0 = 없음, -1 = 랜덤 (70 %)
     props: int = -1               # 사고 현장 소품 (라바콘·이동식 방호벽·경고등): 1 = 놓음, 0 = 없음, -1 = 랜덤 (60 %)
     start_gap: float = 6.0        # 비콘 배치 위치: 사고 차량 후미에서 상류로 [m]
     tower_auto: bool = True        # 접이식 센서타워: tower_deploy_at 에 자동으로 펴기 (끄면 버튼·U 키·/beacon/deploy 로만)
@@ -121,6 +122,13 @@ class VehicleSpec:
 PROP_KINDS = ('cone', 'barrier_prop', 'warn_light')      # 사고 현장 소품 (Kenney City Kit Roads, CC0): 차량 아님 → 정답 객체·사고 차량 수에서 뺌
 _PROP_SIZE = {'cone': (0.40, 0.40, 0.70), 'barrier_prop': (1.80, 0.55, 1.00), 'warn_light': (0.45, 0.45, 1.10)}   # 실치수 [m]
 _PROP_COL = {'cone': (0.95, 0.33, 0.04), 'barrier_prop': (0.95, 0.40, 0.05), 'warn_light': (0.12, 0.12, 0.13)}
+
+
+# 사고 파편 (Kenney Car Kit, CC0): 땅에 누운 실치수 (길이, 폭, 높이). 색은 떨어져 나온 사고 차 색 (타이어는 검정)
+DEBRIS_KINDS = ('debris_bumper', 'debris_door', 'debris_tire', 'debris_spoiler', 'debris_plate')
+_DEBRIS_SIZE = {'debris_bumper': (1.6, 0.45, 0.35), 'debris_door': (1.1, 0.9, 0.16), 'debris_tire': (0.65, 0.65, 0.22),
+                'debris_spoiler': (1.1, 0.3, 0.2), 'debris_plate': (0.7, 0.6, 0.05)}
+NONVEH_KINDS = PROP_KINDS + DEBRIS_KINDS      # 차량 정답이 아닌 사고 현장 물체
 
 
 def _prop_spec(kind):
@@ -214,6 +222,7 @@ class Scenario:
             self._place_basic(m, sp, rng, s_acc, side, lanes)
         self._place_pedestrians(m, sp, s_acc, side, lanes)
         self._place_props(m, sp, s_acc, side, lanes)
+        self._place_debris(m, sp, side, lanes)
         first = self.accident[0][0]
         self.beacon_s0 = s_acc - self.dir * (first.length / 2 + sp.start_gap)
         self.beacon_s0 = float(np.clip(self.beacon_s0, 0, L))
@@ -314,7 +323,7 @@ class Scenario:
         if not on:
             return
         lw = m.params.lane_width
-        veh = [a for a in self.accident if a[0].kind not in ('pedestrian',) + PROP_KINDS]
+        veh = [a for a in self.accident if a[0].kind not in ('pedestrian',) + NONVEH_KINDS]
         centers = [m.lane_center_t(k, side) for k in range(lanes)]
         blocked = {self.lane}
         for spec, s_, t_, yaw in veh:
@@ -351,6 +360,45 @@ class Scenario:
                 hw = max(_PROP_SIZE[kind][:2]) / 2
                 if lo_t + hw <= t <= hi_t - hw:
                     out.append((_prop_spec(kind), float(self.dir * u), float(t), float(yaw + (np.pi / 2 if kind == 'barrier_prop' else 0.0))))
+        self.accident += out
+
+    def _place_debris(self, m, sp, side, lanes):
+        """사고 파편: 사고 차마다 2~6 개, 차 옆~앞(하류) 쪽 (후미 뒤 1 m 보다 상류에는 두지 않음 — 비콘이 다가오는 쪽).
+        막힌 차로와 바깥 갓길 안에서만 (열린 차로엔 두지 않음: 지나가는 차가 밟고 지나감). 난수는 따로 (기존 재현성 유지)"""
+        rng = np.random.default_rng(sp.seed * 4099 + 71)
+        on = sp.debris > 0 or (sp.debris < 0 and rng.random() < 0.7)
+        if not on:
+            return
+        lw = m.params.lane_width
+        veh = [a for a in self.accident if a[0].kind not in ('pedestrian',) + NONVEH_KINDS]
+        if not veh:
+            return
+        centers = [m.lane_center_t(k, side) for k in range(lanes)]
+        blocked = set()
+        for spec, s_, t_, yaw in veh:
+            hw = abs(np.sin(yaw)) * spec.length / 2 + abs(np.cos(yaw)) * spec.width / 2
+            blocked |= {k for k, c in enumerate(centers) if abs(t_ - c) < lw / 2 + hw - 0.3}
+        if not blocked:
+            return
+        lo_t = min(centers[k] for k in blocked) - lw / 2 + 0.2
+        hi_t = max(centers[k] for k in blocked) + lw / 2 - 0.2
+        edge = side * (m.edge_t - 0.4)                     # 바깥 갓길 끝까지 허용
+        if lanes - 1 in blocked:
+            lo_t, hi_t = min(lo_t, edge), max(hi_t, edge)
+        out = []
+        for spec, s_, t_, yaw in veh:
+            u0 = self.dir * s_
+            for _ in range(int(rng.integers(2, 7))):
+                kind = str(rng.choice(DEBRIS_KINDS, p=[0.22, 0.12, 0.16, 0.12, 0.38]))
+                L, W, H = _DEBRIS_SIZE[kind]
+                k = float(rng.uniform(0.7, 1.15))                          # 크기 편차 (조각난 정도)
+                du = float(rng.uniform(-spec.length / 2 - 1.0, spec.length / 2 + 9.0))
+                t = t_ + float(rng.normal(0, 1.4))
+                if not (lo_t + W / 2 <= t <= hi_t - W / 2):
+                    continue
+                col = (0.07, 0.07, 0.075) if kind == 'debris_tire' else spec.color
+                out.append((VehicleSpec(kind, L * k, W * k, H, col), float(self.dir * (u0 + du)), float(t),
+                            float(rng.uniform(-np.pi, np.pi))))
         self.accident += out
 
     def _where(self, m, where, rng, need_up, need_dn):
@@ -394,10 +442,11 @@ class Scenario:
     def summary(self):
         n_ped = sum(1 for a in self.accident if a[0].kind == 'pedestrian')
         n_prop = sum(1 for a in self.accident if a[0].kind in PROP_KINDS)
+        n_deb = sum(1 for a in self.accident if a[0].kind in DEBRIS_KINDS)
         return {'side': '하행' if self.side < 0 else '상행', 'lane': self.lane + 1,
                 'accident_s': round(self.accident_s, 1), 'beacon_start_s': round(self.beacon_s0, 1),
-                'accident_type': self.accident_type, 'accident_vehicles': len(self.accident) - n_ped - n_prop, 'pedestrians': n_ped,
-                'props': n_prop}
+                'accident_type': self.accident_type, 'accident_vehicles': len(self.accident) - n_ped - n_prop - n_deb, 'pedestrians': n_ped,
+                'props': n_prop, 'debris': n_deb}
 
 
 class TrafficSim:
@@ -719,7 +768,7 @@ class TrafficSim:
             hl = abs(np.cos(yaw)) * spec.length / 2 + abs(np.sin(yaw)) * spec.width / 2
             hw = abs(np.sin(yaw)) * spec.length / 2 + abs(np.cos(yaw)) * spec.width / 2
             obs.append((self.scn.side, self.scn.dir * s, hl, t, hw, 'pedestrian' if spec.kind == 'pedestrian' else
-                        'prop' if spec.kind in PROP_KINDS else 'accident'))
+                        'prop' if spec.kind in NONVEH_KINDS else 'accident'))
         for i in np.nonzero(self.active & self.crashed)[0]:
             obs.append((int(self.side[i]), self.u[i], self.len[i] / 2, self._lane_t(self.side[i], self.lane[i]),
                         self.wid[i] / 2, 'vehicle'))

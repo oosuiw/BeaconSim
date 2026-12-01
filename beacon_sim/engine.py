@@ -18,7 +18,7 @@ from .environment import EnvParams, notice_scale, resolve as resolve_env
 from .gnss import GnssF9P, GnssParams
 from .roadgen import RoadParams, generate
 from .sensors import ARS408, Pandar40P, Tele15, entity_id
-from .traffic import PROP_KINDS, Scenario, ScenarioParams, TrafficParams, TrafficSim, resolve_seed
+from .traffic import DEBRIS_KINDS, PROP_KINDS, Scenario, ScenarioParams, TrafficParams, TrafficSim, resolve_seed
 
 _RGL_LOCK = threading.Lock()
 
@@ -158,7 +158,7 @@ class SimEngine:
         for k, (sp, T) in enumerate(self.accident):
             mesh = rgl.Mesh(*scene.vehicle_mesh(sp.kind, sp.length, sp.width, sp.height, sp.model, sp.variant))
             self._meshes.append(mesh)
-            cls = 'pedestrian' if sp.kind == 'pedestrian' else 'barrier' if sp.kind in PROP_KINDS else 'accident'  # 같은 목록 (번호 공유), 소품 = 도로 시설
+            cls = 'pedestrian' if sp.kind == 'pedestrian' else 'barrier' if sp.kind in PROP_KINDS else 'accident'  # 같은 목록 (번호 공유), 소품 = 도로 시설, 파편 = 사고
             e = rgl.Entity(mesh, entity_id=entity_id(cls, k), laser_retro=scene.RETRO[cls])
             e.set_transform(T)
             self._ents.append(e)
@@ -328,7 +328,7 @@ class SimEngine:
             return '터널 벽' if m.in_tunnel(s_c) else '가드레일'
         for sp, T in self.accident:
             if np.linalg.norm(T[:2, 3] - [x, y]) < 8 and self._obb_overlap(R, self._veh_rect(sp, T)):
-                return '보행자' if sp.kind == 'pedestrian' else '라바콘·공사 장비' if sp.kind in PROP_KINDS else '사고 차량'
+                return '보행자' if sp.kind == 'pedestrian' else '라바콘·공사 장비' if sp.kind in PROP_KINDS else '사고 파편' if sp.kind in DEBRIS_KINDS else '사고 차량'
         Ts, _ = self.traffic.poses_at(self.t)
         near = np.nonzero(self.traffic.active & (np.linalg.norm(Ts[:, :2, 3] - [x, y], axis=1) < 12))[0]
         for i in near:
