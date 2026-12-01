@@ -300,6 +300,18 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
             xs.append(xform_g(T2, origin))
         rs.append({'name': name, 'gltf': os.path.abspath(roadside.path(name)), 'xf': xs})
     info['roadside'] = rs
+    from . import decals
+    dl = []
+    for d in decals.map_decals(m) + decals.accident_decals(m, eng.scn):
+        T = d['T']
+        if 'skid' in os.path.basename(d['tex']):          # 텍스처 세로(v) = 길이 → 데칼 로컬 z 를 길이 방향으로 (90° 돌림)
+            T = T.copy()
+            T[:3, :2] = np.c_[T[:3, 1], -T[:3, 0]]
+            size = [d['wid'], d['len']]
+        else:
+            size = [d['len'], d['wid']]
+        dl.append({'tex': d['tex'], 'normal': d['normal'], 'xf': xform_g(T, origin), 'size': size, 'alpha': d['alpha']})
+    info['decals'] = dl
     info['terrain3d'] = None
     if str(getattr(m.params, 'terrain3d', 'on')) != 'off' and os.path.isdir(os.path.join(GODOT_DIR, 'addons', 'terrain_3d')):
         from . import terrain3d

@@ -1,0 +1,70 @@
+{
+ "damage": [
+  {
+   "name": "damage_0",
+   "aspect": 4.076,
+   "size_m": 1.99,
+   "kind": "patch"
+  },
+  {
+   "name": "damage_1",
+   "aspect": 1.882,
+   "size_m": 0.621,
+   "kind": "patch"
+  },
+  {
+   "name": "damage_2",
+   "aspect": 2.633,
+   "size_m": 0.756,
+   "kind": "patch"
+  },
+  {
+   "name": "damage_3",
+   "aspect": 4.46,
+   "size_m": 1.838,
+   "kind": "patch"
+  },
+  {
+   "name": "damage_4",
+   "aspect": 1.984,
+   "size_m": 0.969,
+   "kind": "patch"
+  },
+  {
+   "name": "damage_5",
+   "aspect": 2.055,
+   "size_m": 0.943,
+   "kind": "patch"
+  },
+  {
+   "name": "damage_6",
+   "aspect": 0.998,
+   "size_m": 0.834,
+   "kind": "gravel"
+  },
+  {
+   "name": "damage_7",
+   "aspect": 1.009,
+   "size_m": 0.686,
+   "kind": "gravel"
+  },
+  {
+   "name": "damage_8",
+   "aspect": 0.839,
+   "size_m": 0.859,
+   "kind": "gravel"
+  },
+  {
+   "name": "damage_9",
+   "aspect": 1.045,
+   "size_m": 0.635,
+   "kind": "gravel"
+  }
+ ],
+ "skid": "skid.png",
+ "oil": [
+  "oil_0.png",
+  "oil_1.png",
+  "oil_2.png"
+ ]
+}

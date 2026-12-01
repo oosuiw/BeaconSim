@@ -116,6 +116,7 @@ func load_scene(scene_json: String) -> bool:
 		dyn.queue_free()
 	dyn = Node3D.new()
 	add_child(dyn)
+	_build_decals(info)
 	protos.clear()
 	slots.clear()
 	slot_lights.clear()
@@ -519,6 +520,28 @@ func _build_terrain3d(d: Dictionary) -> void:
 		var mi: MeshInstance3D = sm[0]
 		if sm[1] == "terrain" and not String(mi.name).ends_with("__cover"):
 			mi.layers = 0
+
+## 노면 데칼 (급제동 자국·기름 얼룩·파손 조각, beacon_sim/decals.py): 카메라 화면 전용 — 노면·도색(레이어 1)에만 투영, 라벨 레이어 제외
+func _build_decals(d: Dictionary) -> void:
+	for e in d.get("decals", []):
+		var tex := _file_tex(str(e["tex"]))
+		if tex == null:
+			continue
+		var dc := Decal.new()
+		dc.texture_albedo = tex
+		if e.get("normal") != null:
+			dc.texture_normal = _file_tex(str(e["normal"]))
+		var sz: Array = e["size"]
+		dc.size = Vector3(float(sz[0]), 0.8, float(sz[1]))
+		dc.modulate = Color(1, 1, 1, float(e.get("alpha", 1.0)))
+		dc.cull_mask = 1
+		dc.upper_fade = 0.2
+		dc.lower_fade = 0.2
+		dc.distance_fade_enabled = true
+		dc.distance_fade_begin = 140.0
+		dc.distance_fade_length = 40.0
+		dc.transform = xf(e["xf"])
+		dyn.add_child(dc)
 
 func _load_static(path: String) -> void:
 	var root := _gltf(path)

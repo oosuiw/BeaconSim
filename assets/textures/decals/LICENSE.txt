@@ -1,0 +1,2 @@
+damage_*: ambientCG AsphaltDamageSet001/002 (https://ambientcg.com), CC0 1.0 — 조각별로 잘라 RGBA 로 다시 저장.
+skid.png, oil_*.png: BeaconSim 절차 생성 (tools/make_decals.py).
