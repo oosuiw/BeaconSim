@@ -889,6 +889,19 @@ func _build_env(e: Dictionary) -> void:
 		env.volumetric_fog_length = 160.0
 		env.volumetric_fog_temporal_reprojection_enabled = true
 		env.volumetric_fog_sky_affect = 0.0
+	# 간접광: ssil = 화면 공간 간접광 (벽·노면에 튄 빛), sdfgi = 실시간 전역 조명 (터널 벽 반사광·밤 가로등 둘레)
+	var gi := str(e.get("gi", "ssil"))
+	if gi == "ssil" or gi == "sdfgi":
+		env.ssil_enabled = true
+		env.ssil_radius = 4.0
+		env.ssil_intensity = 0.8
+	if gi == "sdfgi":
+		env.sdfgi_enabled = true
+		env.sdfgi_use_occlusion = true
+		env.sdfgi_cascades = 4
+		env.sdfgi_min_cell_size = 0.4
+		env.sdfgi_energy = 0.9
+		env.sdfgi_bounce_feedback = 0.4
 	if float(e["wet"]) > 0.1:
 		env.ssr_enabled = true
 		env.ssr_max_steps = 96

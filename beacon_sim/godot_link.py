@@ -148,6 +148,14 @@ def _tail_z(sp):
     return 0.5 * (t[0] + t[1])
 
 
+def _gi_mode(eng):
+    want = str(getattr(getattr(eng, 'env_params', None), 'gi', 'random'))
+    if want in ('off', 'ssil', 'sdfgi'):
+        return want
+    seed = int(eng.env.seed) if eng.env.seed >= 0 else 0
+    return 'sdfgi' if np.random.default_rng(seed * 53 + 11).random() < 0.4 else 'ssil'
+
+
 def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=None):
     """엔진의 현재 맵·시나리오 → 정적 장면 glb (맵·비콘) + out_dir/vehicles.glb (차량 원형) + out_dir/scene.json.
     static_path 를 주면 그 파일이 이미 있을 때 다시 쓰지 않는다 (같은 맵으로 재시작 → Godot 도 정적 장면을 재사용).
@@ -290,7 +298,8 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
                 'visibility': env.visibility, 'fog_dist': env.fog_dist, 'wet': env.wet,
                 'street_lights': env.street_lights, 'lamps': env.lamps, 'moon': env.moon, 'sky_glow': env.sky_glow,
                 'ambient': env.ambient, 'sun_elev': env.sun_elev, 'sun_color': list(env.sun_color),
-                'sky_energy': env.sky_energy, 'lamp_color': list(env.lamp_color), 'lamp_type': env.lamp_type},
+                'sky_energy': env.sky_energy, 'lamp_color': list(env.lamp_color), 'lamp_type': env.lamp_type,
+                'gi': _gi_mode(eng)},
     }
     info['road_tex'] = road_texture(m)
     info['struct_tex'] = structure_textures(m)
