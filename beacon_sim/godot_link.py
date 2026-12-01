@@ -327,6 +327,8 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
         dl.append({'tex': d['tex'], 'normal': d['normal'], 'orm': d.get('orm'), 'xf': xform_g(T, origin), 'size': size,
                    'alpha': d['alpha']})
     info['decals'] = dl
+    pw = float(getattr(m.params, 'paint_wear', -1.0))
+    info['paint_wear'] = float(np.random.default_rng(int(m.params.seed) * 29 + 3).uniform(0.0, 0.8)) if pw < 0 else pw
     info['km_posts'] = []
     if str(getattr(m.params, 'facilities', 'on')) != 'off':
         from . import facilities

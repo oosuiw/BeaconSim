@@ -214,6 +214,37 @@ func _noise_tex(freq: float, normal := false, lo := Color(0.35, 0.35, 0.35), hi 
 	noise_cache[key] = t
 	return t
 
+## 닳은 도색 무늬: 대부분 1 (도색 그대로), 군데군데 dark (아스팔트가 비침) — 덮는 비율 density, 얼룩 수십 cm + 잔 무늬
+func _wear_tex(density: float, dark: float, seed_: int) -> NoiseTexture2D:
+	var key := "wear|%.2f|%.2f|%d" % [density, dark, seed_]
+	if noise_cache.has(key):
+		return noise_cache[key]
+	var n := FastNoiseLite.new()
+	n.seed = seed_
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.008                        # 얼룩 크기 수십 cm (카메라 5~20 m 에서 보임) + 잔 무늬 (옥타브)
+	n.fractal_octaves = 5
+	var t := NoiseTexture2D.new()
+	t.width = 1024
+	t.height = 1024
+	t.seamless = true
+	t.noise = n
+	var g := Gradient.new()                    # 노이즈 0~1 의 아래쪽 density 비율만 어둡게 (경계 부드럽게)
+	# 노이즈 값은 0.5 근처에 몰림 (표준편차 약 0.12) → 덮는 비율 density 의 정규분포 분위수로 임계값
+	var d := clampf(density, 0.02, 0.9)
+	var z := sqrt(-2.0 * log(minf(d, 1.0 - d))) if d != 0.5 else 0.0
+	z = z - (2.515517 + 0.802853 * z + 0.010328 * z * z) / (1.0 + 1.432788 * z + 0.189269 * z * z + 0.001308 * z * z * z)
+	var th := 0.5 + 0.12 * (-z if d < 0.5 else z)
+	g.set_offset(0, 0.0)
+	g.set_color(0, Color(dark, dark, dark))
+	g.set_offset(1, 1.0)
+	g.set_color(1, Color(1, 1, 1))
+	g.add_point(maxf(th - 0.03, 0.01), Color(dark, dark, dark))
+	g.add_point(minf(th + 0.03, 0.99), Color(1, 1, 1))
+	t.color_ramp = g
+	noise_cache[key] = t
+	return t
+
 func _make_noise(freq: float, normal: bool, lo: Color, hi: Color, seed_: int) -> NoiseTexture2D:
 	var n := FastNoiseLite.new()
 	n.seed = seed_
@@ -383,8 +414,14 @@ func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 			var f := clampf((base.g - 0.225) / (pg - 0.225), 0.0, 1.0)
 			var road_col := Color(base.r * 1.09, base.g * 1.09, base.b * 1.05) * (1.0 - 0.35 * wet)
 			m.albedo_color = road_col.lerp(base, f)
-			m.albedo_texture = _noise_tex(0.3, false, Color(0.8, 0.8, 0.8), Color(1, 1, 1), 5)
-			m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+			var pw := float(info.get("paint_wear", 0.0))
+			if pw > 0.01:                          # 닳은 도색: 바랜 선(f 작음)일수록 많이 닳음. 비친 곳 밝기 = 노면/도색 비
+				var dark := clampf(0.26 / maxf(m.albedo_color.g, 0.05), 0.15, 1.0)   # 0.26 ≈ 아스팔트 기본색 (scene.COLOR['road'])
+				m.albedo_texture = _wear_tex(0.08 + 0.45 * pw * (1.2 - 0.5 * f), dark, 5)
+				m.uv1_scale = Vector3(0.7, 0.7, 0.7)
+			else:
+				m.albedo_texture = _noise_tex(0.3, false, Color(0.8, 0.8, 0.8), Color(1, 1, 1), 5)
+				m.uv1_scale = Vector3(0.5, 0.5, 0.5)
 			m.roughness = lerpf(lerpf(0.92, 0.12, wet), lerpf(0.6, 0.2, wet), f)
 		"barrier", "tunnel":
 			if not _apply_scan(m, cls, base):         # 실사 콘크리트 (Poly Haven CC0), 없으면 예전 노이즈
