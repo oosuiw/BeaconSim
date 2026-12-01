@@ -1,0 +1,15 @@
+{
+ "id": "acg_Metal011",
+ "size_m": 1.0,
+ "albedo_mean_linear": [
+  0.3404,
+  0.3614,
+  0.3846
+ ],
+ "source": "https://ambientcg.com/a/Metal011",
+ "authors": [
+  "ambientCG (Lennart Demes)"
+ ],
+ "license": "CC0 1.0",
+ "class": "pole"
+}

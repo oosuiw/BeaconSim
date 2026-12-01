@@ -19,6 +19,12 @@
 ## CC0 assets (assets/)
 - Kenney Car Kit, City Kit Roads (kenney.nl), Quaternius Lowpoly Cars / Public Transport, Poly Haven textures·HDRIs·models (polyhaven.com), ambientCG textures (ambientcg.com) — CC0 1.0. Per-folder License/meta files list sources and authors.
 
+## People (assets/people/quaternius)
+- worker.glb, man.glb — Quaternius (https://quaternius.com), CC0 1.0, via poly.pizza.
+
+## Decals (assets/textures/decals)
+- damage_* — ambientCG AsphaltDamageSet001/002, CC0 1.0. skid/oil/puddle — procedurally generated (tools/make_decals.py).
+
 ## Terrain3D (godot/addons/terrain_3d)
 - Terrain3D v1.1.0 — Copyright (c) 2023-2026 Cory Petkovsek, Roope Palmroos, and Contributors, MIT License (godot/addons/terrain_3d/LICENSE.txt). https://github.com/TokisanGames/Terrain3D
 - Terrain textures assets/textures/terrain (ground037, rock023, packed by Terrain3D demo) — ambientCG Ground037 / Rock023, CC0 1.0.

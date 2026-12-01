@@ -214,6 +214,27 @@ sudo tools/setup_ros_network.sh      # /etc/sysctl.d/99-beaconsim-ros.conf (재�
 - 성능 로그: `BEACONSIM_PERF=1 ./run_godot.sh` → fps · RTF · 센서별 ms · 카메라 요청/완료/왕복
 - 개발용 비교 도구: `tools/godot_camera.py` (같은 순간을 기존 카메라와 Godot 으로 렌더해 비교)
 
+### 장면 에셋·화면 사실감 (모두 CC0 또는 MIT, 출처는 packaging/THIRD_PARTY.md·각 폴더 LICENSE)
+맵 시드로 정해지고(같은 시드 = 같은 장면), 맵·환경 설정으로 끄거나 고정할 수 있다. 라이다·정답 라벨과 화면이 같은 형상을 쓴다 (예외는 표시).
+- 노면: 실사 아스팔트 11 종 (Poly Haven·ambientCG), 콘크리트 포장 2 종. 색은 실기 보정값을 유지하고 질감만 씀 (`map.road_texture`)
+- 하늘: 실사 HDRI 14 종 + Sky3D(MIT, 낮 30 %) (`env.sky_hdri = random | procedural | sky3d | 이름`)
+- 지형: Terrain3D(MIT) 넓은 지형·먼 구릉·경사별 풀/바위 — 화면만, 라이다·라벨은 도로 띠 지형 (`map.terrain3d = on | off`)
+- 도로변: Poly Haven 풀·나무(경량화)·바위·전신주·철망·방호블록 (`map.roadside_clutter`)
+- 구조물: 갠트리 표지, 도로 위 구조물, 가로등 (길가 외팔 / 중앙분리대 양팔, `map.street_light_layout`), 굽은 길 경고 표지,
+  육교 (교량 기둥·교대·성토 진입로, `map.overpass = random | off | 1 | 2`)
+- 국내 시설물 (절차 생성, `map.facilities`): 갈매기표지(노란 바탕·검은 꺾임, R < 1000 m 곡선 바깥), 시선유도표지(50 m, 바깥 백색·중앙 황색),
+  기점거리표(100 m), 비상전화(1 km, 맵 절반)
+- 도로 낙하물: 폐타이어·녹슨 휠·상자·봉투·포대 (Poly Haven), 70 % 갓길·30 % 차로, 라벨 accident (`map.road_debris` 개/km)
+- 사고현장: 라바콘·방호벽·경고등(사고 차 뒤 정렬, `scn.props`), 사고 파편(Kenney, 사고 차 옆·앞, `scn.debris`),
+  사람 (Quaternius 작업자·일반 남성, 서 있는 자세로 굽힌 메시)
+- 노면 데칼 (화면만): 급제동 자국(사고 차 뒤 + 지나간 자국), 기름 얼룩, 노면 파손 조각(ambientCG), 비 올 때 물웅덩이(거칠기 거의 0)
+- 차선 도색 닳음 질감 (화면만, 정답 차선 그대로): `map.paint_wear` 0~1 (-1 = 맵 시드로 0~0.8)
+- 기둥류 재질: 아연도금·헤어라인 강판 (ambientCG)
+- 조명: SSAO, 볼류메트릭 포그(안개·비·눈·밤), 간접광 `env.gi = random | off | ssil | sdfgi` (random = 40 % SDFGI)
+- 카메라 센서 모델 (`beacon_sim/camera_isp.py`): 자동 노출·화이트밸런스, 비네팅, 렌즈·움직임 번짐, 센서 잡음, 톤·채도·샤프닝, YUYV,
+  밝은 광원 번짐(전조등·가로등 빛무리), 색수차, 비·눈일 때 렌즈 물방울(안쪽은 뒤집힌 풍경). AR0234 는 글로벌 셔터라 롤링 셔터 없음
+- 에셋 손질 도구: `tools/lighten_tree.py`(나무 경량화), `tools/make_prop_variants.py`(소품 조각), `tools/make_decals.py`(데칼 텍스처)
+
 ### 기존 GUI (run_app.sh, AppImage `legacy`)
 Dear ImGui + moderngl. 기능(모드·시험·회귀·사이드바)은 같다. 보기 탭에서 카메라만 Godot 으로 바꿀 수 있다
 (`--camera godot`, 1x1 투명 창으로 따로 실행). Godot(Vulkan)이 동작하지 않는 PC 에서 쓴다.

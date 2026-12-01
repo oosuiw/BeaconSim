@@ -431,6 +431,8 @@ func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 		"guardrail", "pole":
 			if cls == "guardrail":
 				_apply_scan(m, cls, base)               # 아연도금 강판 (골을 레일 길이 방향으로 돌려 둔 텍스처)
+			else:
+				_apply_scan(m, cls, base)               # 기둥류: 아연도금·헤어라인 강판 질감 (ambientCG CC0, 색은 그대로)
 			m.metallic = 0.6
 			m.roughness = 0.35
 		"terrain":
