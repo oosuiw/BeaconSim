@@ -141,8 +141,10 @@ PED_COLORS = [(0.15, 0.15, 0.18), (0.25, 0.28, 0.40), (0.55, 0.52, 0.48), (0.65,
 
 def _ped_spec(rng):
     """사고 운전자(보행자): 키 1.55~1.85 m, 옷 색 (가끔 형광 조끼)"""
-    col = (0.85, 0.95, 0.10) if rng.random() < 0.15 else PED_COLORS[rng.integers(len(PED_COLORS))]
-    return VehicleSpec('pedestrian', 0.32, 0.5, round(float(rng.uniform(1.55, 1.85)), 2), col)
+    vest = rng.random() < 0.15
+    col = (0.85, 0.95, 0.10) if vest else PED_COLORS[rng.integers(len(PED_COLORS))]
+    # 사람 모델 (humans.py): 형광 조끼면 작업자(0), 아니면 일반 남성(1, 셔츠 = col). 난수 순서는 예전과 같음
+    return VehicleSpec('pedestrian', 0.32, 0.5, round(float(rng.uniform(1.55, 1.85)), 2), col, variant=0 if vest else 1)
 
 
 def _from_model(m, color, style=(0, 0, 0.035)):

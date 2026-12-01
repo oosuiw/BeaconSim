@@ -827,7 +827,11 @@ def vehicle_mesh(kind, length, width, height, model='', variant=0):
     if kind in _PROP_GLB:                      # 사고 현장 소품 (라바콘·이동식 방호벽·경고등): Kenney 메시를 실치수로
         return _prop_mesh(kind, length, width, height)
     mb = MeshBuilder()
-    if kind == 'pedestrian':                   # 사람: 다리 2 · 몸통 · 팔 2 · 머리 (x 전방, length = 몸 두께, width = 어깨 폭)
+    if kind == 'pedestrian':
+        from . import humans
+        if humans.available():                 # 사람 모델 (Quaternius CC0, 서 있는 자세): variant 0 작업자 / 1 일반
+            return humans.mesh(variant, height)
+    if kind == 'pedestrian':                   # (모델 없을 때) 사람: 다리 2 · 몸통 · 팔 2 · 머리 (x 전방, length = 몸 두께, width = 어깨 폭)
         h, d, w = height, length, width
         leg = 0.47 * h
         for y0, y1 in ((0.06, 0.30), (-0.30, -0.06)):                       # 다리

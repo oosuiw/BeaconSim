@@ -243,6 +243,11 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
                 tk += lamp_nodes(pi, tr['lamps'], 'tr_')
                 hitch = float(tr['hitch_x'])
                 kids.append(g.node('trailer', None, tk, translation=[hitch, 0.0, 0.0]))
+        elif sp.kind == 'pedestrian' and __import__('beacon_sim.humans', fromlist=['x']).available():
+            from . import humans                # 사람: 재질별 부품 (색은 모델 그대로, 일반 남성 셔츠만 사람마다)
+            body, kids = None, []
+            for j, (v, f, col, mn) in enumerate(humans.parts(sp.variant, sp.height)):
+                kids.append(g.node(f'ppart_{mn}_{j}', g.mesh(f'ped_{pi}_{j}', v @ C.T, f, f'ped_{mn}_{j}', col)))
         else:
             v, f = scene.vehicle_mesh(sp.kind, sp.length, sp.width, sp.height)
             body = g.mesh(f'veh_{pi}', v @ C.T, f, 'vehicle', (0.6, 0.6, 0.6))

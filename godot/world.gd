@@ -607,7 +607,18 @@ func _make_vehicle(pi: int, col: Array, hazard := false, ped := false, style = [
 	paint.albedo_color = Color(col[0], col[1], col[2])
 	if ped:                                  # 사람: 무광 옷감, 등화 없음
 		paint.roughness = 0.9
-		(v as MeshInstance3D).material_override = paint
+		if v is MeshInstance3D:              # 예전 상자 사람 (모델 없을 때)
+			(v as MeshInstance3D).material_override = paint
+		for c in v.get_children():           # 사람 모델 부품 ppart_<재질>_<j>: 모델 색 그대로, 셔츠만 사람마다 색
+			if c is MeshInstance3D:
+				var nm := String(c.name)
+				var m := StandardMaterial3D.new()
+				m.roughness = 0.9
+				var sm = (c as MeshInstance3D).mesh.surface_get_material(0)
+				m.albedo_color = (sm as BaseMaterial3D).albedo_color if sm is BaseMaterial3D else Color(0.5, 0.5, 0.5)
+				if nm.begins_with("ppart_Shirt"):
+					m.albedo_color = paint.albedo_color
+				(c as MeshInstance3D).material_override = m
 		set_layers(v, 16)
 		add_label_copies(v, "pedestrian")
 		return v
