@@ -523,8 +523,8 @@ func _build_terrain3d(d: Dictionary) -> void:
 		return
 	var t = ClassDB.instantiate("Terrain3D")
 	t.name = "Terrain3D"
+	t.free_editor_textures = false                       # 붙이기 전에 (편집기 텍스처 해제 경고 없앰)
 	static_root.add_child(t)
-	t.free_editor_textures = false
 	t.region_size = 1024
 	t.vertex_spacing = float(t3["spacing"])
 	t.render_layers = 8                                  # 지형 레이어 (메인 뷰에서 켜고 끔, 센서 카메라에 보임)
