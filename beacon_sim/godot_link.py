@@ -317,6 +317,11 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
             size = [d['len'], d['wid']]
         dl.append({'tex': d['tex'], 'normal': d['normal'], 'xf': xform_g(T, origin), 'size': size, 'alpha': d['alpha']})
     info['decals'] = dl
+    info['km_posts'] = []
+    if str(getattr(m.params, 'facilities', 'on')) != 'off':
+        from . import facilities
+        for T, km, dec in facilities.build(m)[1]:
+            info['km_posts'].append({'xf': xform_g(T, origin), 'km': km, 'dec': dec})
     info['terrain3d'] = None
     if str(getattr(m.params, 'terrain3d', 'on')) != 'off' and os.path.isdir(os.path.join(GODOT_DIR, 'addons', 'terrain_3d')):
         from . import terrain3d

@@ -280,6 +280,9 @@ def build_static(m: RoadModel):
     parts += _curve_signs(m)
     from . import overpass
     parts += overpass.build(m)                    # 육교 (상판·기둥·교대·성토 진입로)
+    if str(getattr(p, 'facilities', 'on')) != 'off':
+        from . import facilities                  # 국내 시설물: 시선유도표지·갈매기표지·기점거리표·비상전화
+        parts += facilities.build(m)[0]
 
     # 터널 (방향별 단독 터널) + 갱문
     lining, portal = MeshBuilder(m), MeshBuilder(m)

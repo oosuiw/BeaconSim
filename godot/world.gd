@@ -117,6 +117,7 @@ func load_scene(scene_json: String) -> bool:
 	dyn = Node3D.new()
 	add_child(dyn)
 	_build_decals(info)
+	_build_km_labels(info)
 	protos.clear()
 	slots.clear()
 	slot_lights.clear()
@@ -544,6 +545,26 @@ func _build_decals(d: Dictionary) -> void:
 		dc.distance_fade_length = 40.0
 		dc.transform = xf(e["xf"])
 		dyn.add_child(dc)
+
+## 기점거리표 숫자 (beacon_sim/facilities.py): 판 앞면(로컬 -x)에 Label3D — 위 녹색 판 흰 km, 아래 흰 판 검은 소수
+func _build_km_labels(d: Dictionary) -> void:
+	for e in d.get("km_posts", []):
+		var base := Node3D.new()
+		base.transform = xf(e["xf"])
+		dyn.add_child(base)
+		for k in 2:
+			var lb := Label3D.new()
+			lb.text = str(e["km"]) if k == 0 else str(e["dec"])
+			lb.modulate = Color(1, 1, 1) if k == 0 else Color(0.02, 0.02, 0.02)
+			lb.outline_size = 0
+			lb.font_size = 64
+			lb.pixel_size = 0.0028 if k == 0 else 0.0032
+			lb.double_sided = false
+			lb.shaded = true
+			lb.position = Vector3(-0.072, 1.15 if k == 0 else 0.88, 0.0)
+			lb.rotation_degrees = Vector3(0, -90, 0)                     # 글자 면 = 로컬 -x (다가오는 차 쪽)
+			lb.layers = 1
+			base.add_child(lb)
 
 func _load_static(path: String) -> void:
 	var root := _gltf(path)
