@@ -1100,6 +1100,8 @@ class Server:
                 self.send_world(*w)
                 self.be.toast(f'맵·시나리오 준비 ({time.perf_counter() - getattr(self.be, "t_rebuild", time.perf_counter()):.1f} s)', 'ok')
                 self.be.isp.reseed(int(self.be.engine.scn.sp.seed))    # 실행마다 카메라 성격(노출 목표·화이트밸런스 등)
+                env_ = self.be.engine.env
+                self.be.isp.set_weather(env_.weather, env_.intensity)  # 비·눈이면 렌즈 물방울
                 self.be._perf(f'world 전송 (대기열 {len(self.txq)}) {time.time():.3f}')
                 self.send({'type': 'info', 'info': ui_schema.info(self.be)})
                 self.send_values()                              # 랜덤 시드가 바뀌었을 수 있음

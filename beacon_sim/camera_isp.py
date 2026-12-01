@@ -4,6 +4,8 @@
   선형화 → 자동 노출(목표 밝기·게인 상한·반응 속도) → 자동 화이트밸런스(일부만 보정 + 개체 색 편차)
   → 비네팅 → 렌즈 번짐(가우시안) + 움직임 번짐(노출이 길수록) → 센서 잡음(빛 비례 + 읽기, 게인 비례)
   → 톤 곡선(감마·대비) → 채도 → 샤프닝 → YUYV(색 가로 절반) → (JPEG)
+추가 (렌즈): 밝은 광원 번짐(글레어: 전조등·가로등·역광 해), 색수차(가장자리 R·B 어긋남), 비·눈 때 렌즈 물방울(뒤 풍경이 흐리게 굴절).
+  AR0234 는 글로벌 셔터라 롤링 셔터 왜곡은 넣지 않음.
 값은 실기 ROI 영상 통계(tools/camera_stats.py)에 맞춘 범위에서 실행(맵·시나리오)마다 무작위로 뽑는다.
 """
 from dataclasses import asdict, dataclass
@@ -39,6 +41,11 @@ class CamIspParams:
     sharpen_min: float = 0.2         # 샤프닝 세기
     sharpen_max: float = 0.8
     yuyv: bool = True                # 색 가로 절반 (실기 YUYV 4:2:2)
+    glare_min: float = 0.10          # 밝은 광원 번짐 세기 (렌즈 산란·플레어)
+    glare_max: float = 0.40
+    ca_min: float = 0.0002           # 색수차: 가장자리에서 R·B 배율 차 (1920 폭에서 0.2~0.8 px)
+    ca_max: float = 0.0008
+    drops: bool = True               # 비·눈일 때 렌즈 물방울 (set_weather)
     jpeg_quality: int = 0            # 0 = 압축 안 함 (압축 토픽을 흉내 내려면 70~90)
 
     def to_dict(self):
@@ -74,8 +81,43 @@ class CameraISP:
         self.blur = u(p.blur_min, p.blur_max)
         self.vignette = u(p.vignette_min, p.vignette_max)
         self.sharpen = u(p.sharpen_min, p.sharpen_max)
+        self.glare = u(p.glare_min, p.glare_max)
+        self.ca = u(p.ca_min, p.ca_max)
+        self.drop_seed = int(r.integers(1 << 30))
         self.gain, self.wb = None, None
         self._vig = None
+        self._drops = None
+        self.rain = getattr(self, 'rain', 0.0)
+
+    def set_weather(self, weather, intensity):
+        """비·눈이면 렌즈 물방울 (세기 0~1). 맑음·안개는 없음"""
+        self.rain = float(intensity) if weather in ('rain', 'snow') else 0.0
+        self._drops = None
+
+    def _drop_layer(self, H, W):
+        """물방울 마스크 (H, W) 0~1 과 테두리 어두움: 실행마다 고정 배치 (세기에 비례한 개수)"""
+        import cv2
+        r = np.random.default_rng(self.drop_seed)
+        n = int(6 + 60 * self.rain)
+        m = np.zeros((H, W), np.float32)
+        rim = np.zeros((H, W), np.float32)
+        # 굴절: 물방울 안은 둘레 풍경이 뒤집혀 작게 보임 → 1/4 해상도 원천 좌표 (방울 중심 기준 반전·축소, 조금 위쪽)
+        h4, w4 = H // 4, W // 4
+        mx, my = np.meshgrid(np.arange(w4, dtype=np.float32), np.arange(h4, dtype=np.float32))
+        for _ in range(n):
+            cx, cy = int(r.uniform(0, W)), int(r.uniform(0, H))
+            rad = int(r.uniform(6, 30) * W / 1920.0 * (0.6 + self.rain))
+            ax = (rad, int(rad * r.uniform(0.8, 1.4)))
+            cv2.ellipse(m, (cx, cy), ax, 0, 0, 360, 1.0, -1, cv2.LINE_AA)
+            cv2.ellipse(rim, (cx, cy), ax, 0, 0, 360, 1.0, max(1, rad // 6), cv2.LINE_AA)
+            x0, x1 = max((cx - ax[0]) // 4, 0), min((cx + ax[0]) // 4 + 1, w4)
+            y0, y1 = max((cy - ax[1]) // 4, 0), min((cy + ax[1]) // 4 + 1, h4)
+            c4x, c4y, k = cx / 4.0, cy / 4.0, 2.5
+            mx[y0:y1, x0:x1] = c4x - (mx[y0:y1, x0:x1] - c4x) * k
+            my[y0:y1, x0:x1] = c4y - (my[y0:y1, x0:x1] - c4y) * k - ax[1] / 4.0 * 1.5
+        m = cv2.GaussianBlur(m, (0, 0), 1.5)
+        rim = cv2.GaussianBlur(rim, (0, 0), 1.0) * m
+        return m[..., None], rim[..., None], mx, my
 
     def state(self):
         return {'gain': round(float(self.gain or 1.0), 3), 'wb': [round(float(x), 3) for x in (self.wb if self.wb is not None else np.ones(3))],
@@ -110,10 +152,34 @@ class CameraISP:
             yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
             r2 = ((xx - W / 2) / (W / 2)) ** 2 * 0.5 + ((yy - H / 2) / (H / 2)) ** 2 * 0.5
             self._vig = np.repeat((1.0 - self.vignette * r2)[..., None], 3, -1).astype(np.float32)
+        # 색수차: R 을 조금 크게, B 를 조금 작게 (영상 가운데 기준) — 8 비트 단계에서 (빠름)
+        if self.ca > 1e-5:
+            ch = list(cv2.split(rgb))
+            for i, k in ((0, 1 + self.ca), (2, 1 - self.ca)):
+                M = np.float32([[k, 0, (1 - k) * W / 2], [0, k, (1 - k) * H / 2]])
+                ch[i] = cv2.warpAffine(ch[i], M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            rgb = cv2.merge(ch)
         # 선형화 (감마 2 근사, 룩업) → 노출·화이트밸런스 이득 → 비네팅  (cv2 연산: 큰 영상에서 numpy 보다 빠름)
         x = cv2.LUT(rgb, self._LUT_IN)
         x = cv2.transform(x, np.diag((self.gain * self.wb).astype(np.float32)))
         cv2.multiply(x, self._vig, dst=x)
+        # 밝은 광원 번짐: 포화 근처(렌더 기준) 부분만 1/8 해상도에서 두 단계로 흐려 더함 (전조등·가로등 둘레 빛무리)
+        if self.glare > 0.01:
+            hot = cv2.subtract(x, 0.75 * max(self.gain, 1e-3) * self._vig)     # 원래 해상도에서 포화 근처만 (작은 광원이 평균에 묻히지 않게)
+            np.maximum(hot, 0.0, out=hot)
+            small = cv2.resize(hot, (W // 8, H // 8), interpolation=cv2.INTER_AREA) * 64.0   # 넓이 보존 (1/8 축소 = 1/64)
+            if float(small.max()) > 1e-4:
+                g1 = cv2.GaussianBlur(small, (0, 0), 1.5) * 0.06 + cv2.GaussianBlur(small, (0, 0), 6.0) * 0.012
+                x += cv2.resize(g1, (W, H), interpolation=cv2.INTER_LINEAR) * self.glare
+        # 렌즈 물방울 (비·눈): 물방울 자리는 뒤 풍경이 크게 흐려지고(굴절) 조금 밝음, 테두리는 어두움
+        if p.drops and self.rain > 0.01:
+            if self._drops is None or self._drops[0].shape[:2] != (H, W):
+                self._drops = self._drop_layer(H, W)
+            dm, rim, mx, my = self._drops
+            sm4 = cv2.GaussianBlur(cv2.resize(x, (W // 4, H // 4), interpolation=cv2.INTER_AREA), (0, 0), 1.2)
+            sm4 = cv2.remap(sm4, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+            bl = cv2.resize(sm4, (W, H), interpolation=cv2.INTER_LINEAR)
+            x = x * (1 - dm) + bl * 1.08 * dm - rim * 0.25 * x
         # 번짐: 렌즈(가우시안) + 움직임(노출이 길수록), 방향 무작위
         if self.blur > 0.05:
             x = cv2.GaussianBlur(x, (0, 0), self.blur * s)
