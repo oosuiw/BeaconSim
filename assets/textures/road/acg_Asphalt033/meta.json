@@ -1,0 +1,15 @@
+{
+ "id": "acg_Asphalt033",
+ "size_m": 2.5,
+ "albedo_mean_linear": [
+  0.0927,
+  0.083,
+  0.0621
+ ],
+ "source": "https://ambientcg.com/a/Asphalt033",
+ "authors": [
+  "ambientCG (Lennart Demes)"
+ ],
+ "license": "CC0 1.0",
+ "rough_mean": 0.9
+}

@@ -1,0 +1,15 @@
+{
+ "id": "clean_asphalt",
+ "size_m": 2.1,
+ "albedo_mean_linear": [
+  0.0573,
+  0.0593,
+  0.06
+ ],
+ "rough_mean": 0.66,
+ "source": "https://polyhaven.com/a/clean_asphalt",
+ "authors": [
+  "Dimitrios Savva"
+ ],
+ "license": "CC0 1.0"
+}

@@ -1,0 +1,2 @@
+Road textures from Poly Haven (https://polyhaven.com), CC0 1.0 Universal (public domain).
+Authors per texture in meta.json. Re-encoded (albedo 2k, normal/rough 1k) for BeaconSim.

@@ -1,0 +1,16 @@
+{
+ "id": "concrete_slab_wall",
+ "class": "tunnel",
+ "size_m": 2.3,
+ "albedo_mean_linear": [
+  0.4117,
+  0.3755,
+  0.3367
+ ],
+ "rotated_90": false,
+ "source": "https://polyhaven.com/a/concrete_slab_wall",
+ "authors": [
+  "Dimitrios Savva"
+ ],
+ "license": "CC0 1.0"
+}

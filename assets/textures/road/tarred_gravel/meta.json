@@ -1,0 +1,15 @@
+{
+ "id": "tarred_gravel",
+ "size_m": 2.2,
+ "albedo_mean_linear": [
+  0.0494,
+  0.0429,
+  0.0345
+ ],
+ "rough_mean": 0.86,
+ "source": "https://polyhaven.com/a/tarred_gravel",
+ "authors": [
+  "Dimitrios Savva"
+ ],
+ "license": "CC0 1.0"
+}

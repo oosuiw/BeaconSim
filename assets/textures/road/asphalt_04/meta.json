@@ -1,0 +1,16 @@
+{
+ "id": "asphalt_04",
+ "size_m": 4.04,
+ "albedo_mean_linear": [
+  0.2475,
+  0.2312,
+  0.2187
+ ],
+ "rough_mean": 0.931,
+ "source": "https://polyhaven.com/a/asphalt_04",
+ "authors": [
+  "Jenelle van Heerden",
+  "Sergej Majboroda"
+ ],
+ "license": "CC0 1.0"
+}

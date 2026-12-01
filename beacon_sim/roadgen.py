@@ -55,11 +55,18 @@ class RoadParams:
     # 선형·지형 (0 = 기존 생성과 같음)
     r_min: float = 0.0               # 최소 곡선반경 [m] (0 = 설계속도 기준: 80 → 280, 100 → 460, 120 → 710). IC·산악 구간은 150~250
     curviness: float = 0.0           # 굽은 정도 0~1: 작은 반경이 자주, 직선이 짧게, 누적 방위 변화 범위가 넓게
+    test_radius: float = 0.0         # 시험 코스 (0 = 끔): 직선 300 m → 완화곡선 → 반경 R 원곡선 (600 m 또는 100° 중 짧은 것) → 완화곡선 → 직선, 경사·터널 없음. 1e5 이상 = 직선만
+    paint_gain: float = 1.0          # 모든 차선 도색 밝기 배율 (1 = 보통, 0.1 = 거의 지워짐) — 차선 보임 단계 시험용
     hilliness: float = 0.0           # 기복 0~1: 종단 경사가 자주·크게 바뀜 (최대 경사 +2.5%p), 도로 양옆 지형이 언덕(절토)·골짜기(깊은 성토)
     # 노면 (0 = 매끈한 평면)
     roughness: float = 0.0           # 노면 굴곡 0~1: ISO 8608 변위 PSD Gd(0.1 c/m) = 4·32^값 ×1e-6 m³ (0.5 ≈ A급 = 고속도로 대표, 1 = B급 상한)
     rut_depth: float = 0.0           # 바퀴 자국 소성변형 깊이 [m] (바깥 차로 기준, 안쪽 차로는 0.6배. 국내 보수 기준 근처 0.01~0.02)
     patches: float = 0.0             # 보수 패치 밀도 0~1 (사각형 덧씌움: 높이 ±1 cm, 색·라이다 밝기가 주변과 다름)
+    structure_texture: str = 'random'  # 콘크리트(방호벽·터널)·가드레일 질감: random(맵 시드로 실사 스캔) | noise(예전)
+    road_texture: str = 'random'     # 아스팔트 질감 (카메라): random(맵 시드로 실사 스캔 6종 중) | noise(예전 절차 노이즈) | 텍스처 이름 (assets/textures/road)
+    overpass: str = 'random'         # 육교: random(맵 시드로 0~2 개) | off | 1 | 2
+    street_light_layout: str = 'random'   # 조명주: random(맵 시드로 반반) | side(양쪽 길가 외팔) | median(중앙분리대 양팔)
+    terrain3d: str = 'on'            # 화면 지형: on(Terrain3D 넓은 지형·경사별 풀/바위 텍스처) | off(도로 띠 지형 메시만). 라이다는 항상 띠 메시
     pavement: str = 'asphalt'        # 포장: asphalt | concrete(밝은 회색, 가로 이음매 5~6 m) | mixed(300~1500 m 구간마다 바뀜)
     cracks: float = 0.0              # 균열·실링 자국 밀도 0~1 (가늘고 어두운 선: 세로·가로·불규칙 — 카메라에서 차선과 헷갈리는 요소)
     seams: float = 0.0               # 포장 이음매 0~1: 차선 옆 0.1~0.4 m 에 세로로 길게 이어지는 색 경계 (선마다 확률)
@@ -294,6 +301,15 @@ def resolve_lanes(params: RoadParams) -> RoadParams:
     return replace(params, lanes=n, lane_width=w)
 
 
+def test_arc_len(R):
+    """시험 코스 원곡선 길이 [m]: 600 m 또는 100° 중 짧은 것 (직선 코스는 600)"""
+    return 600.0 if R >= 1e5 else float(min(600.0, R * np.radians(100.0)))
+
+
+def test_clothoid_len(R):
+    return 1.0 if R >= 1e5 else float(np.clip(R / 6, 20.0, 80.0))
+
+
 def generate(params: RoadParams, ds=1.0) -> RoadModel:
     p = params = resolve_lanes(params)
     rng = np.random.default_rng(p.seed)
@@ -312,9 +328,18 @@ def generate(params: RoadParams, ds=1.0) -> RoadModel:
     # ---- 평면선형: 직선 → (완화곡선 → 원곡선 → 완화곡선) → 직선 ...
     segs = []                        # (type, length, k0, k1)
     total = 0.0
-    first = 250.0 + rng.uniform(0, 150)          # 시작 직선 (로봇 배치 구간)
-    segs.append(('straight', first, 0.0, 0.0))
-    total += first
+    test = float(getattr(p, 'test_radius', 0.0) or 0.0)
+    if test > 0:                                  # 시험 코스: 원곡선 하나 (1e5 이상이면 직선)
+        k = 0.0 if test >= 1e5 else 1.0 / test
+        Lc = test_clothoid_len(test)
+        La = test_arc_len(test)                    # 원곡선은 최대 100° 만 (더 돌면 도로가 자기와 겹쳐 지형이 도로를 덮음)
+        segs = [('straight', 300.0, 0.0, 0.0), ('clothoid', Lc, 0.0, k), ('arc', La, k, k), ('clothoid', Lc, k, 0.0),
+                ('straight', max(p.length, 2000.0), 0.0, 0.0)]
+        total = 1e12
+    else:
+        first = 250.0 + rng.uniform(0, 150)          # 시작 직선 (로봇 배치 구간)
+        segs.append(('straight', first, 0.0, 0.0))
+        total += first
     heading_budget = 0.0
     while total < p.length + 200:
         R = float(np.exp(rng.uniform(np.log(dz['r_min']), np.log(r_hi))))
@@ -355,6 +380,8 @@ def generate(params: RoadParams, ds=1.0) -> RoadModel:
         grade[(s >= pos) & (s < pos + L)] = g
         pos += L
     grade[s < 150] = 0.0                                      # 시작부 평탄
+    if test > 0:
+        grade[:] = 0.0                                        # 시험 코스: 평지
     grade = _smooth(grade, int(150 * (1 - 0.4 * hl) / ds))
     z = p.start_elevation + np.r_[0.0, np.cumsum((grade[:-1] + grade[1:]) / 2 * ds)]
 
@@ -386,7 +413,7 @@ def generate(params: RoadParams, ds=1.0) -> RoadModel:
             if all(a > b1 + 300 or a + L < b0 - 300 for b0, b1 in tunnels):
                 tunnels.append((float(a), float(a + L)))
                 break
-    m.tunnels = sorted(tunnels)
+    m.tunnels = [] if test > 0 else sorted(tunnels)
 
     # ---- 갠트리 (터널 밖)
     gan = []

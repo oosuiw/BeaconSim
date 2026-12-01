@@ -1,0 +1,1 @@
+Sky HDRIs from Poly Haven (https://polyhaven.com), CC0 1.0 Universal. Pure-sky 2k versions, sun clipped for BeaconSim. Authors in meta.json.

@@ -250,29 +250,36 @@ def build_static(m: RoadModel):
     if nw is not None:
         parts.append(nw)
 
-    # 조명주 (양쪽 50m 간격, 터널 밖)
+    # 조명주 (50m 간격, 터널 밖): Kenney 가로등 2 종 중 맵마다 하나 (높이 10 m, 기둥 0.2 m, 팔 ~1.9 m — 램프 위치는 street_lights 와 같음)
+    #   배치(맵마다): 양쪽 길가(외팔) 또는 중앙분리대 위(양팔, 국내 고속도로에 흔함)
     mb = MeshBuilder(m)
-    for side in (-1, 1):
-        tp = side * (m.guardrail_t + 1.0)
+    name = ('light-curved', 'light-square')[int(p.seed) % 2]
+    top = 0.675 if name == 'light-curved' else 0.6
+    ax = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]                       # glTF: 팔 = -z → 로컬 좌측(도로 쪽)
+    if light_layout(m) == 'median':
         for sp in np.arange(25.0, L, 50.0):
-            if m.in_tunnel(sp, margin=10):
+            if m.in_tunnel(sp, margin=10) or _under_overpass(m, sp):
                 continue
-            mb.box_at(sp, tp, (-0.1, -0.1, 0.0), (0.1, 0.1, 10.0))
-            arm = (-side) * 2.0
-            mb.box_at(sp, tp, (-0.1, min(0, arm), 9.8), (0.1, max(0, arm), 10.0))
+            o = _place_prop(m, name + '-double', sp, 0.0, ax, (4.0, 4.0, 10.0 / top), stretch=(1, 0.1, 0.55, 1.1, True))
+            for v, f, sth in o['frame'] + o['panel'] + o['face'] + o['mark'] + o['lamp']:
+                mb.add(v, f, sth)
+    else:
+        for side in (-1, 1):
+            tp = side * (m.guardrail_t + 1.0)
+            for sp in np.arange(25.0, L, 50.0):
+                if m.in_tunnel(sp, margin=10) or _under_overpass(m, sp):
+                    continue
+                o = _place_prop(m, name, sp, tp, ax, (4.0, 4.0, 10.0 / top), reverse=side > 0, stretch=(1, 0.1, 0.55, 1.1))
+                for v, f, sth in o['frame'] + o['panel'] + o['face'] + o['mark'] + o['lamp']:
+                    mb.add(v, f, sth)
     parts.append(mb.build('poles', 'pole'))
 
-    # 갠트리 + 표지판 (하행 쪽)
-    pole, sign = MeshBuilder(m), MeshBuilder(m)
-    for g in m.gantries:
-        tr, tl = -(m.guardrail_t + 0.6), -0.8
-        for t in (tr, tl):
-            pole.box_at(g, t, (-0.2, -0.2, 0), (0.2, 0.2, 7.2))
-        tm, hw_ = (tr + tl) / 2, abs(tl - tr) / 2
-        pole.box_at(g, tm, (-0.25, -hw_, 6.8), (0.25, hw_, 7.2))
-        sign.box_at(g, tm + 1.0, (-0.35, -3.5, 4.6), (-0.25, 3.5, 6.8))
-    parts.append(pole.build('gantry', 'pole'))
-    parts.append(sign.build('sign', 'sign'))
+    # 갠트리 + 표지판 (하행 쪽): Kenney City Kit Roads 문형 표지 (CC0, assets/props/kenney) 를 실제 폭·높이로
+    parts += _gantries(m)
+    parts += _overhead_arms(m)
+    parts += _curve_signs(m)
+    from . import overpass
+    parts += overpass.build(m)                    # 육교 (상판·기둥·교대·성토 진입로)
 
     # 터널 (방향별 단독 터널) + 갱문
     lining, portal = MeshBuilder(m), MeshBuilder(m)
@@ -290,11 +297,150 @@ def build_static(m: RoadModel):
     parts.append(portal.build('portal', 'tunnel'))
 
     # 지형: 성토 사면 + 터널 구간 산지
-    parts.append(_terrain(m))
-    cl = _clutter(m)
-    if cl is not None:
-        parts.append(cl)
+    parts.extend(_terrain(m))
+    # 예전 덤불 상자(_clutter)는 쓰지 않음 — 도로변 실사 풀·나무(roadside.py, roadside_clutter 밀도)로 대체
     return [q for q in parts if q is not None]
+
+
+# ------------------------------------------------------------------ 외부 소품 (Kenney City Kit Roads, CC0)
+
+_PROP_DIR = __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.dirname(__import__('os').path.abspath(__file__))),
+                                       'assets', 'props', 'kenney')
+_PROP_CACHE = {}
+SIGNAL_COL = (0.06, 0.06, 0.07)          # 신호등·장치 몸체 (짙은 회색)
+
+
+def _prop(name):
+    """소품 glb → [(v (N,3) glTF 축, f, 면 색 (M,3) 0~1)] (캐시)"""
+    if name not in _PROP_CACHE:
+        import cv2
+        from . import glb_load
+        g = glb_load.load(__import__('os').path.join(_PROP_DIR, name + '.glb'))
+        tex = cv2.imread(__import__('os').path.join(_PROP_DIR, 'Textures', 'colormap.png'))[..., ::-1] / 255.0
+        th, tw = tex.shape[:2]
+        out = []
+        for p in g['prims']:
+            c = p['uv'][p['f']].mean(1)
+            col = tex[np.clip((c[:, 1] * th).astype(int), 0, th - 1), np.clip((c[:, 0] * tw).astype(int), 0, tw - 1)]
+            out.append((p['v'], p['f'], col))
+        _PROP_CACHE[name] = out
+    return _PROP_CACHE[name]
+
+
+def _place_prop(m, name, s, t, axes, scale, offset=(0, 0, 0), reverse=False, stretch=None):
+    """소품을 노면 포즈 (s, t) 에. axes: glTF (x, y, z) → 로컬 (전방, 좌측, 위) 3x3, scale: 로컬 축별 배율.
+    → {'frame', 'panel', 'face', 'mark', 'lamp': [(v, f, sth)]}  (면 색으로 나눔: 녹색 = 표지판 면, 흰색 = 표지 글씨,
+       짙은 회색 = 판 뒷면·몸체, 주황 = 등, 나머지(연보라) = 기둥·틀). 팔레트 칸 안 그라데이션 때문에 밝기 하나로 가르면 한 판이 갈림"""
+    T = m.pose(s, t, reverse)
+    out = {'frame': [], 'panel': [], 'face': [], 'mark': [], 'lamp': []}
+    for v, f, col in _prop(name):
+        lv = (np.asarray(axes, float) @ v.T).T * np.asarray(scale, float) + np.asarray(offset, float)
+        if stretch is not None:                 # (축, 시작, 끝, 늘릴 길이[, 대칭]): 시작~끝 구간만 늘리고 끝 바깥(매달린 장치)은 그대로 밀어냄
+            a_, x0, x1, add = stretch[:4]
+            sym = len(stretch) > 4 and stretch[4]   # 대칭: 양쪽 팔 (|u| 기준)
+            u = np.abs(lv[:, a_]) if sym else lv[:, a_]
+            un = np.where(u <= x0, u, np.where(u >= x1, u + add, x0 + (u - x0) * (1 + add / (x1 - x0))))
+            lv[:, a_] = np.sign(lv[:, a_]) * un if sym else un
+        w = lv @ T[:3, :3].T + T[:3, 3]
+        lum = col.mean(1)
+        sat = col.max(1) - col.min(1)
+        kind = np.full(len(f), 'frame', object)
+        kind[lum < 0.47] = 'panel'
+        kind[(col[:, 1] - col[:, 0] > 0.15) & (col[:, 1] > col[:, 2])] = 'face'
+        kind[(lum > 0.88) & (sat < 0.12)] = 'mark'
+        kind[(col[:, 0] > 0.8) & (col[:, 2] < 0.5)] = 'lamp'
+        for k in out:
+            sel = kind == k
+            if sel.any():
+                used, inv = np.unique(f[sel].ravel(), return_inverse=True)
+                out[k].append((w[used], inv.reshape(-1, 3), np.c_[np.full(len(used), s), np.full(len(used), t), lv[used, 2]]))
+    return out
+
+
+def _gantries(m: RoadModel):
+    """문형 표지 갠트리 (하행 쪽, m.gantries 위치): 기둥 = 바깥 가드레일 밖 0.6 m 와 중앙 0.8 m, 높이 7.2 m.
+    표지판은 한국 고속도로 녹색 (라벨 sign), 기둥·가로보는 pole. 3 종 중 s 로 고름."""
+    pole, sign, mark = MeshBuilder(m), MeshBuilder(m), MeshBuilder(m)
+    # glTF: 폭 = z (기둥 ±0.47), 높이 = y (0.71~0.82), 표지 면 법선 = -x → 로컬: 전방 = x, 좌측 = -z, 위 = y
+    #   → 면이 -s 쪽(하행 차가 오는 쪽)을 봄. (예전엔 반대로 놓여 다가오는 차에 뒷면이 보였음)
+    ax = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
+    names = ('sign-highway', 'sign-highway-wide', 'sign-highway-detailed')
+    for g in m.gantries:
+        tr, tl = -(m.guardrail_t + 0.6), -0.8
+        span = abs(tl - tr)
+        name = names[int(g) % 3]
+        hmax = 0.82 if name.endswith('detailed') else 0.71
+        sc = (3.0, span / 0.94, 7.2 / hmax)                            # 앞뒤 두께는 얇게 (판 ~0.3 m)
+        o = _place_prop(m, name, g, (tr + tl) / 2, ax, sc)
+        for v, f, sth in o['frame']:
+            pole.add(v, f, sth)
+        for v, f, sth in o['panel'] + o['face'] + o['lamp']:
+            sign.add(v, f, sth)
+        for v, f, sth in o['mark']:
+            mark.add(v, f, sth)
+    return [pole.build('gantry', 'pole'), sign.build('sign', 'sign'), mark.build('sign_mark', 'sign', color=(0.92, 0.92, 0.92))]
+
+
+CURVE_SIGN_R = 1000.0        # 이보다 급한 굽은 길 앞에 경고 표지 [m]
+
+
+def _curve_signs(m: RoadModel):
+    """굽은 길 주의 표지 (노란 경고 표지판, Kenney road-sign-warning): 반지름 CURVE_SIGN_R 미만이 50 m 넘게 이어지는 굽은 길
+    시작 120 m 앞, 방향마다 바깥 갓길 가드레일 밖 0.8 m. 판 0.9 m, 높이 약 2.6 m. 판은 라벨 sign, 기둥은 pole.
+    방향: t<0 쪽 차로는 +s 로 진행 (갠트리와 같은 방향 규약), t>0 쪽은 -s."""
+    pole, sign = MeshBuilder(m), MeshBuilder(m)
+    k = np.abs(np.asarray(m.kappa, float))
+    ss = np.asarray(m.s, float)[:len(k)]
+    curv = k > 1.0 / CURVE_SIGN_R
+    segs, i = [], 0
+    while i < len(curv):
+        if curv[i]:
+            j = i
+            while j + 1 < len(curv) and curv[j + 1]:
+                j += 1
+            if ss[j] - ss[i] > 50.0:
+                segs.append((ss[i], ss[j]))
+            i = j + 1
+        else:
+            i += 1
+    # glTF: 판 앞면 법선 = -x, 폭 = z (±0.074), 높이 = y (0.5) → 로컬 전방 = x: 면이 -s 쪽을 봄 (t<0 쪽, +s 로 오는 차),
+    #   t>0 쪽은 reverse 로 +s 쪽을 봄 (-s 로 오는 차)
+    ax = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
+    sc = (4.0, 0.9 / 0.148, 2.6 / 0.5)
+    for a, b in segs:
+        for side, s in ((-1, a - 120.0), (1, b + 120.0)):
+            if not (10.0 < s < m.length - 10.0) or m.in_tunnel(s, margin=30) or any(abs(s - g) < 40 for g in m.gantries) \
+                    or _under_overpass(m, s, 10.0):
+                continue
+            o = _place_prop(m, 'road-sign-warning', s, side * (m.guardrail_t + 0.8), ax, sc, reverse=side > 0)
+            for v, f, sth in o['frame'] + o['panel'] + o['mark']:
+                pole.add(v, f, sth)
+            for v, f, sth in o['lamp'] + o['face']:
+                sign.add(v, f, sth)
+    return [pole.build('curve_sign_pole', 'pole'), sign.build('curve_sign', 'sign', color=(0.95, 0.76, 0.08))]
+
+
+def _overhead_arms(m: RoadModel):
+    """길가 기둥 + 차로 위로 뻗은 팔 + 매달린 장치 (신호등 모델: 전광판·단속카메라 같은 도로 위 구조물 자리).
+    양쪽, 0.8~2 km 마다, 높이 6.5 m, 팔 ~7 m (기둥에서 차로 쪽으로, 바깥 차로 위까지). 장치는 다가오는 차를 봄. 라벨 pole (짙은 몸체)."""
+    p = m.params
+    rng = np.random.default_rng(int(p.seed) * 13 + 5)
+    pole, dev = MeshBuilder(m), MeshBuilder(m)
+    # glTF: 팔 = -z, 높이 = y (0.51), 등 = -x 쪽 → 로컬: 전방 = x, 좌측 = -z, 위 = y
+    ax = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
+    k = 6.5 / 0.51
+    for side in (-1, 1):
+        s = float(rng.uniform(200, 900))
+        while s < m.length - 50:
+            if not m.in_tunnel(s, margin=40) and all(abs(s - g) > 60 for g in m.gantries) and not _under_overpass(m, s, 10.0):
+                o = _place_prop(m, 'traffic-light-hanging', s, side * (m.guardrail_t + 1.0), ax, (k, k, k), reverse=side > 0,
+                                stretch=(1, 0.6, 2.3, 3.8))
+                for v, f, sth in o['frame']:
+                    pole.add(v, f, sth)
+                for v, f, sth in o['panel'] + o['face'] + o['mark'] + o['lamp']:
+                    dev.add(v, f, sth)
+            s += float(rng.uniform(800, 2000))
+    return [pole.build('overhead_arm', 'pole'), dev.build('overhead_dev', 'pole', color=SIGNAL_COL)]
 
 
 def _paint(m: RoadModel):
@@ -307,6 +453,7 @@ def _paint(m: RoadModel):
     asphalt = np.array(COLOR['road'])
     builders = {}                              # (cls, 밝기 배율 g) → MeshBuilder
     var = float(getattr(p, 'paint_var', 0.0))
+    pg = float(getattr(p, 'paint_gain', 1.0))         # 시험용 전체 도색 밝기 배율
     pds = 0.5 if m.rough is not None else 2.5       # 노면 굴곡이 있으면 도색도 촘촘히 (노면 아래로 묻히지 않게)
     vrng = np.random.default_rng(p.seed * 7 + 131)  # 밝기 편차 전용 (기존 마모 난수 순서는 그대로)
 
@@ -324,8 +471,17 @@ def _paint(m: RoadModel):
         return lambda x: float(np.clip(base * (1 - sum(a * (0.5 + 0.5 * np.sin(2 * np.pi * x / lam + ph))
                                                        for a, lam, ph in waves)), 0.03, 3.3))
 
+    paves = _pavement_segments(m)                      # 바랜 도색은 그 자리 포장 색 쪽으로 (콘크리트 위에서 아스팔트색 줄이 되던 것)
+    cur = {'pave': paves[0][2]}
+
+    def pave_at(x):
+        for a, b, k in paves:
+            if a <= x < b:
+                return k
+        return paves[-1][2]
+
     def mb_for(cls, g):
-        key = (cls, round(g, 1) if g <= 1 else round(g * 4) / 4)
+        key = (cls, round(g, 1) if g <= 1 else round(g * 4) / 4, cur['pave'])
         if key not in builders:
             builders[key] = MeshBuilder(m)
         return builders[key]
@@ -383,18 +539,20 @@ def _paint(m: RoadModel):
                     for a, b in pieces:
                         if b - a <= 0.05:
                             continue
+                        cur['pave'] = pave_at(0.5 * (a + b))
                         if lf is None:
-                            mb_for(cls, 1 - fade).sweep(a, b, [(t - hw, PAINT_Z), (t + hw, PAINT_Z)], ds=pds)
+                            mb_for(cls, max((1 - fade) * pg, 0.03)).sweep(a, b, [(t - hw, PAINT_Z), (t + hw, PAINT_Z)], ds=pds)
                             continue
                         n = max(1, int(np.ceil((b - a) / 5.0)))             # 5 m 토막마다 선 밝기 편차를 겹침
                         edges = np.linspace(a, b, n + 1)
                         for c0, c1 in zip(edges[:-1], edges[1:]):
-                            g = (1 - fade) * lf((c0 + c1) / 2)
+                            g = (1 - fade) * lf((c0 + c1) / 2) * pg
                             mb_for(cls, max(g, 0.03)).sweep(c0, c1, [(t - hw, PAINT_Z), (t + hw, PAINT_Z)], ds=pds)
     out = []
-    for (cls, g), mb in sorted(builders.items()):
+    for (cls, g, pave), mb in sorted(builders.items()):
         base = np.array(COLOR[cls])
-        col = tuple(np.clip(asphalt + (base - asphalt) * g, 0, 1))          # 밝은 새 도색은 더 하얗게 (상한 1)
+        under = np.array(CONCRETE_COLOR) if pave == 'concrete' else asphalt
+        col = tuple(np.clip(under + (base - under) * g, 0, 1))              # 밝은 새 도색은 더 하얗게 (상한 1), 바래면 바탕 포장 색으로
         retro = min(1.6, RETRO['road'] + (RETRO[cls] - RETRO['road']) * g)     # 새 도색 상한 약 3.3배
         name = cls if g == 1 else f'{cls}_faded{int(round(g * 100))}'       # '_faded' = Godot 라벨에서 차선으로 묶는 표시
         part = mb.build(name, cls, color=col, retro=retro)
@@ -647,13 +805,14 @@ def _terrain(m: RoadModel):
         # h는 '포장 끝 노면 높이' 기준 → point()가 쓰는 해당 t의 노면 높이 기준으로 환산
         h = h + m.surface_z(s[:, None], side * pv) - m.surface_z(s[:, None], t)
         mb.grid(s, t, h, flip=(side > 0))
-    # 터널 구간 노면 위를 덮는 산
+    # 터널 구간 노면 위를 덮는 산 (따로: 화면에서 Terrain3D 를 쓸 때도 이 덮개는 그대로 보임)
+    cover = MeshBuilder(m)
     for a, b in m.tunnels:
         st = np.r_[np.arange(a, b, 5.0), b]
         tt = np.linspace(-pv, pv, 9)[None, :]
         h = _mountain(m, st)[:, None] + m.surface_z(st[:, None], 0.0) - m.surface_z(st[:, None], tt)
-        mb.grid(st, tt, h)
-    return mb.build('terrain', 'terrain')
+        cover.grid(st, tt, h)
+    return [mb.build('terrain', 'terrain'), cover.build('terrain_cover', 'terrain')]
 
 
 # ---------------------------------------------------------------- 차량 메시
@@ -663,6 +822,8 @@ def vehicle_mesh(kind, length, width, height, model='', variant=0):
     if model:
         from . import vehicles
         return vehicles.mesh(model, variant)
+    if kind in _PROP_GLB:                      # 사고 현장 소품 (라바콘·이동식 방호벽·경고등): Kenney 메시를 실치수로
+        return _prop_mesh(kind, length, width, height)
     mb = MeshBuilder()
     if kind == 'pedestrian':                   # 사람: 다리 2 · 몸통 · 팔 2 · 머리 (x 전방, length = 몸 두께, width = 어깨 폭)
         h, d, w = height, length, width
@@ -691,13 +852,34 @@ def vehicle_mesh(kind, length, width, height, model='', variant=0):
     return np.concatenate(mb.v).astype(np.float32), np.concatenate(mb.f).astype(np.int32)
 
 
+_PROP_GLB = {'cone': 'construction-cone', 'barrier_prop': 'construction-barrier', 'warn_light': 'construction-light'}
+
+
+def _prop_mesh(kind, length, width, height):
+    """소품 glb → 로컬 (원점 바닥 중심, x 전방(긴 쪽), y 왼쪽, z 위), 바운딩 박스를 (length, width, height) 에 맞춤"""
+    ax = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)      # glTF (x, y 위, z) → (x, -z, y)
+    vs, fs, n = [], [], 0
+    for v, f, _c in _prop(_PROP_GLB[kind]):
+        vs.append(v @ ax.T)
+        fs.append(f + n)
+        n += len(v)
+    V = np.concatenate(vs)
+    lo, hi = V.min(0), V.max(0)
+    if kind == 'barrier_prop':                                      # glTF 에서 긴 쪽이 z → 로컬 y. 전방(x) 으로 돌림
+        V = V[:, [1, 0, 2]] * [1, -1, 1]
+        lo, hi = V.min(0), V.max(0)
+    ctr = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    V = (V - ctr) * (np.array([length, width, height]) / np.maximum(hi - lo, 1e-6))
+    return V.astype(np.float32), np.concatenate(fs).astype(np.int32)
+
+
 def vehicle_lamps(kind, length, width, height, model='', variant=0):
     """전조등(흰색)·후미등(빨강) 상자 메시 → [(v, f, color)]. 렌더링 전용 (야간/악천후 발광)."""
     if model:
         from . import vehicles
         return vehicles.lamps(model, variant)
     out = []
-    if kind == 'pedestrian':
+    if kind == 'pedestrian' or kind in _PROP_GLB:
         return out
     zl, zh = (0.55, 0.75) if kind == 'car' else (0.6, 0.85)
     for sy in (-1, 1):
@@ -709,15 +891,29 @@ def vehicle_lamps(kind, length, width, height, model='', variant=0):
     return out
 
 
+def _under_overpass(m: RoadModel, s, margin=3.0):
+    from . import overpass
+    return overpass.near(m, s, margin)
+
+
+def light_layout(m: RoadModel):
+    """조명주 배치: 'side'(양쪽 길가 외팔) | 'median'(중앙분리대 양팔). 맵 설정 street_light_layout, random 이면 맵 시드로 반반"""
+    want = str(getattr(m.params, 'street_light_layout', 'random'))
+    if want in ('side', 'median'):
+        return want
+    return 'median' if np.random.default_rng(int(m.params.seed) * 131 + 5).random() < 0.5 else 'side'
+
+
 def street_lights(m: RoadModel, with_s=False):
     """조명주 램프 위치 (map 좌표, 터널 밖) — 야간 렌더 광원. with_s 면 각 램프의 s 도 함께."""
     pts, ss = [], []
+    med = light_layout(m) == 'median'
     for side in (-1, 1):
-        tp = side * (m.guardrail_t + 1.0)
+        tp = 0.0 if med else side * (m.guardrail_t + 1.0)
         for sp in np.arange(25.0, m.length, 50.0):
-            if m.in_tunnel(sp, margin=10):
+            if m.in_tunnel(sp, margin=10) or _under_overpass(m, sp):
                 continue
-            pts.append(m.point(sp, tp - side * 1.8, 9.7))
+            pts.append(m.point(sp, tp + side * 1.8 if med else tp - side * 1.8, 9.7))
             ss.append(sp)
     P = np.array(pts) if pts else np.zeros((0, 3))
     return (P, np.array(ss)) if with_s else P

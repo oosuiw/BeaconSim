@@ -1,0 +1,15 @@
+{
+ "id": "asphalt_07",
+ "size_m": 2.5,
+ "albedo_mean_linear": [
+  0.0955,
+  0.0678,
+  0.0476
+ ],
+ "rough_mean": 0.913,
+ "source": "https://polyhaven.com/a/asphalt_07",
+ "authors": [
+  "Charlotte Baglioni"
+ ],
+ "license": "CC0 1.0"
+}

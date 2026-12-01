@@ -162,16 +162,18 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
     else:
         write_static = not os.path.exists(static_path)
     if write_static:
+        import shutil
+        shutil.rmtree(static_path + '.t3d', ignore_errors=True)      # 지형 높이맵 캐시도 새로
         g = Glb()
         roots = []
         # 정적 장면: (클래스, 색)별 합치기 — 도색 밝기 편차·보수 패치처럼 같은 클래스라도 색이 다른 파트를 살림.
         #   노드 이름 static_<클래스>[__<번호>] (Godot 쪽은 '__' 앞을 클래스로 읽음)
         by_cls = {}
         for p in eng.parts:
-            key = (p.cls, tuple(round(float(c), 3) for c in (p.color or (0.5, 0.5, 0.5))))
+            key = (p.cls, tuple(round(float(c), 3) for c in (p.color or (0.5, 0.5, 0.5))), p.name in ('terrain_cover', 'overpass_embankment'))
             by_cls.setdefault(key, []).append(p)
         seen = {}
-        for (cls, _), ps in by_cls.items():
+        for (cls, _, is_cover), ps in by_cls.items():
             vs, fs, n0 = [], [], 0
             for p in ps:
                 vs.append(to_g(p.v, origin))
@@ -180,6 +182,8 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
             k = seen.get(cls, 0)
             seen[cls] = k + 1
             nm = cls if k == 0 else f'{cls}__{k}'
+            if is_cover:                               # 터널 덮개 산·육교 성토 사면 (Terrain3D 를 써도 보임): static_terrain__cover
+                nm = f'{cls}__cover'
             mi = g.mesh(nm, np.concatenate(vs), np.concatenate(fs), nm, ps[0].color, smooth=cls in SMOOTH)
             roots.append(g.node(f'static_{nm}', mi))
         # 비콘 부품: 링크별 노드 (robot / link_mast / link_crank ...), 상태 메시지의 링크 변환으로 접히고 펴진다
@@ -283,10 +287,108 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
                 'ambient': env.ambient, 'sun_elev': env.sun_elev, 'sun_color': list(env.sun_color),
                 'sky_energy': env.sky_energy, 'lamp_color': list(env.lamp_color), 'lamp_type': env.lamp_type},
     }
+    info['road_tex'] = road_texture(m)
+    info['struct_tex'] = structure_textures(m)
+    from . import roadside
+    rs = []
+    for name, Ts in roadside.instances_by_name(m).items():
+        k = roadside.SPEC[name][1]
+        xs = []
+        for T in Ts:
+            T2 = T.copy()
+            T2[:3, :3] = T2[:3, :3] * k
+            xs.append(xform_g(T2, origin))
+        rs.append({'name': name, 'gltf': os.path.abspath(roadside.path(name)), 'xf': xs})
+    info['roadside'] = rs
+    info['terrain3d'] = None
+    if str(getattr(m.params, 'terrain3d', 'on')) != 'off' and os.path.isdir(os.path.join(GODOT_DIR, 'addons', 'terrain_3d')):
+        from . import terrain3d
+        try:
+            info['terrain3d'] = terrain3d.build(m, origin, static_path + '.t3d')
+        except Exception as ex:  # noqa: BLE001
+            print('Terrain3D 높이맵 실패:', ex)
+    ep = getattr(eng, 'env_params', None)
+    h = sky_hdri(eng.env, ep)
+    info['sky_mode'] = 'sky3d' if h and h.get('id') == 'sky3d' else ''
+    info['sky_hdri'] = None if info['sky_mode'] else h
     js = os.path.join(out_dir, 'scene.json')
     with open(js, 'w') as fh:
         json.dump(info, fh)
     return static_path, js, origin
+
+
+ROAD_TEX_DIR = os.path.join(ROOT, 'assets', 'textures', 'road')
+
+
+def road_texture(m):
+    """맵 → 아스팔트 실사 텍스처 정보 (Poly Haven CC0): {'dir', 'size_m', 'mean'(선형 평균 색), 'rough_mean'} 또는 None(노이즈)"""
+    want = str(getattr(m.params, 'road_texture', 'random'))
+    if want == 'noise' or not os.path.isdir(ROAD_TEX_DIR):
+        return None
+    ids = sorted(d for d in os.listdir(ROAD_TEX_DIR) if os.path.isfile(os.path.join(ROAD_TEX_DIR, d, 'meta.json')))
+    if not ids:
+        return None
+    tid = want if want in ids else ids[int(m.params.seed) % len(ids)]
+    meta = json.load(open(os.path.join(ROAD_TEX_DIR, tid, 'meta.json')))
+    return {'id': tid, 'dir': os.path.abspath(os.path.join(ROAD_TEX_DIR, tid)), 'size_m': float(meta['size_m']),
+            'mean': meta['albedo_mean_linear'], 'rough_mean': float(meta['rough_mean'])}
+
+
+STRUCT_TEX_DIR = os.path.join(ROOT, 'assets', 'textures', 'structure')
+
+
+def structure_textures(m):
+    """맵 → 클래스별 실사 텍스처 (Poly Haven CC0): {'barrier'|'tunnel'|'guardrail': {'dir', 'size_m', 'mean'}} (없으면 빈 dict = 노이즈)"""
+    if str(getattr(m.params, 'structure_texture', 'random')) == 'noise' or not os.path.isdir(STRUCT_TEX_DIR):
+        return {}
+    by = {}
+    for d in sorted(os.listdir(STRUCT_TEX_DIR)):
+        mp = os.path.join(STRUCT_TEX_DIR, d, 'meta.json')
+        if os.path.isfile(mp):
+            meta = json.load(open(mp))
+            by.setdefault(meta['class'], []).append((d, meta))
+    out = {}
+    for cls, lst in by.items():
+        d, meta = lst[int(m.params.seed) % len(lst)]
+        out[cls] = {'id': d, 'dir': os.path.abspath(os.path.join(STRUCT_TEX_DIR, d)), 'size_m': float(meta['size_m']),
+                    'mean': meta['albedo_mean_linear']}
+    return out
+
+
+SKY_DIR = os.path.join(ROOT, 'assets', 'sky', 'hdri')
+
+
+def sky_hdri(env, ep=None):
+    """환경 → 하늘 HDRI 정보 (Poly Haven CC0 퓨어스카이): {'path', 'sun_az_deg', 'mean_lum_up', 'id'} 또는 None(절차 하늘).
+    분류: 낮 맑음(맑음 절반은 구름 조금) / 흐림(비·눈·안개) / 해질녘 / 밤 맑음·흐림. 같은 환경 시드면 같은 하늘."""
+    want = str(getattr(ep, 'sky_hdri', 'random')) if ep is not None else 'random'
+    mp = os.path.join(SKY_DIR, 'meta.json')
+    if want == 'sky3d':
+        return {'id': 'sky3d'}
+    if want == 'procedural' or not os.path.isfile(mp):
+        return None
+    meta = json.load(open(mp))
+    if want in meta:
+        pick = want
+    else:
+        rng = np.random.default_rng(int(env.seed) * 31 + 7 if env.seed >= 0 else None)
+        wx, tod = env.weather, env.time_of_day
+        # 낮(맑음·비·눈·안개)은 30 % 를 Sky3D 실시간 하늘로 (해질녘·밤은 Sky3D 색이 어색해 HDRI 만). 기존 HDRI 선택과 따로 뽑음
+        if tod == 'day' and np.random.default_rng(int(env.seed) * 31 + 8 if env.seed >= 0 else None).random() < 0.3:
+            return {'id': 'sky3d'}
+        if tod == 'night':
+            cats = ['night_clear'] if wx == 'clear' else ['night_overcast']
+        elif tod == 'dusk':
+            cats = ['dusk'] if wx == 'clear' else ['day_overcast']
+        else:
+            cats = ['day_clear', 'day_partly'] if wx == 'clear' else ['day_overcast']
+        cand = sorted(k for k, v in meta.items() if v['category'] in cats)
+        if not cand:
+            return None
+        pick = cand[int(rng.integers(len(cand)))]
+    v = meta[pick]
+    return {'id': pick, 'path': os.path.abspath(os.path.join(SKY_DIR, v['file'])), 'sun_az_deg': v['sun_az_deg'],
+            'mean_lum_up': v['mean_lum_up'], 'category': v['category']}
 
 
 def available():
@@ -310,6 +412,8 @@ def project_dir(camera=False):
     for f in os.listdir(GODOT_DIR):
         if f.endswith(('.godot', '.tscn', '.gd')):
             shutil.copy2(os.path.join(GODOT_DIR, f), os.path.join(dst, f))
+    if os.path.isdir(os.path.join(GODOT_DIR, 'addons')):     # 애드온 (Sky3D) 도 복사
+        shutil.copytree(os.path.join(GODOT_DIR, 'addons'), os.path.join(dst, 'addons'), dirs_exist_ok=True)
     ov = os.path.join(dst, 'override.cfg')
     if camera:
         with open(ov, 'w') as fh:
@@ -317,6 +421,24 @@ def project_dir(camera=False):
     elif os.path.exists(ov):
         os.remove(ov)
     return dst
+
+
+def ensure_imported(proj):
+    """애드온(Sky3D) 이 쓰는 res:// 텍스처·클래스는 Godot 가져오기 캐시(.godot/) 가 있어야 읽힘 → 없으면 헤드리스로 한 번 만듦"""
+    if not os.path.isdir(os.path.join(proj, 'addons')):
+        return True
+    mark = os.path.join(proj, '.godot', 'global_script_class_cache.cfg')
+    ext = os.path.join(proj, '.godot', 'extension_list.cfg')
+    need_ext = os.path.isdir(os.path.join(proj, 'addons', 'terrain_3d'))
+    if os.path.isfile(mark) and 'Sky3D' in open(mark, errors='ignore').read() and \
+            (not need_ext or (os.path.isfile(ext) and 'terrain_3d' in open(ext).read())):
+        return True
+    try:
+        subprocess.run([godot_bin(), '--headless', '--path', proj, '--import'], env=godot_env(), timeout=600,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:  # noqa: BLE001
+        return False
+    return os.path.isfile(mark)
 
 
 def godot_env():
@@ -361,6 +483,7 @@ class GodotLink:
         self.pending = None
         shm = '/dev/shm' if os.path.isdir('/dev/shm') else os.path.dirname(scene_json)
         self.raw_path = os.path.join(shm, f'beaconsim_cam_{os.getpid()}_{port}.rgb')
+        ensure_imported(project_dir(camera=hidden))
         cmd = [godot_bin(), '--path', project_dir(camera=hidden), '--resolution', f'{window[0]}x{window[1]}', '--',
                f'--scene={scene_json}', f'--port={port}', f'--reply={self.rx.getsockname()[1]}']
         if hidden:

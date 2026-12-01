@@ -1,0 +1,15 @@
+{
+ "id": "acg_Concrete047A",
+ "size_m": 2.0,
+ "albedo_mean_linear": [
+  0.2961,
+  0.2563,
+  0.1802
+ ],
+ "source": "https://ambientcg.com/a/Concrete047A",
+ "authors": [
+  "ambientCG (Lennart Demes)"
+ ],
+ "license": "CC0 1.0",
+ "class": "concrete_pave"
+}

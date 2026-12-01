@@ -1,0 +1,255 @@
+{
+ "fern_02": {
+  "gltf": "fern_02_1k.gltf",
+  "dims_mm": [
+   1972.5302457809448,
+   1724.0281701087952,
+   427.6947118341923
+  ],
+  "polycount": 6232,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/fern_02",
+  "license": "CC0 1.0"
+ },
+ "nettle_plant": {
+  "gltf": "nettle_plant_1k.gltf",
+  "dims_mm": [
+   1084.1034203767776,
+   94.6834422647953,
+   218.78226287662983
+  ],
+  "polycount": 46195,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/nettle_plant",
+  "license": "CC0 1.0"
+ },
+ "boulder_01": {
+  "gltf": "boulder_01_1k.gltf",
+  "dims_mm": [
+   1272.6830840110779,
+   1830.7338953018188,
+   1003.8918256759644
+  ],
+  "polycount": 123976,
+  "authors": [
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/boulder_01",
+  "license": "CC0 1.0"
+ },
+ "rock_moss_set_01": {
+  "gltf": "rock_moss_set_01_1k.gltf",
+  "dims_mm": [
+   8004.603862762451,
+   6948.764801025391,
+   1768.319845199585
+  ],
+  "polycount": 63127,
+  "authors": [
+   "Kless Gyzen"
+  ],
+  "source": "https://polyhaven.com/a/rock_moss_set_01",
+  "license": "CC0 1.0"
+ },
+ "modular_electricity_poles": {
+  "gltf": "modular_electricity_poles_1k.gltf",
+  "dims_mm": [
+   13119.13776397705,
+   1957.2706818580627,
+   7000.0002812594175
+  ],
+  "polycount": 200610,
+  "authors": [
+   "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/modular_electricity_poles",
+  "license": "CC0 1.0"
+ },
+ "modular_chainlink_fence": {
+  "gltf": "modular_chainlink_fence_1k.gltf",
+  "dims_mm": [
+   8115.001916885376,
+   2149.1531878709793,
+   2522.9129791259766
+  ],
+  "polycount": 89232,
+  "authors": [
+   "James Ray Cock",
+   "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/modular_chainlink_fence",
+  "license": "CC0 1.0"
+ },
+ "concrete_road_barrier": {
+  "gltf": "concrete_road_barrier_1k.gltf",
+  "dims_mm": [
+   1545.3570485115051,
+   640.9457623958588,
+   835.279269143939
+  ],
+  "polycount": 80776,
+  "authors": [
+   "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/concrete_road_barrier",
+  "license": "CC0 1.0"
+ },
+ "concrete_road_barrier_02": {
+  "gltf": "concrete_road_barrier_02_1k.gltf",
+  "dims_mm": [
+   1566.9698119163513,
+   442.20101833343506,
+   1111.9812715332955
+  ],
+  "polycount": 42578,
+  "authors": [
+   "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/concrete_road_barrier_02",
+  "license": "CC0 1.0"
+ },
+ "flood_lights": {
+  "gltf": "flood_lights_1k.gltf",
+  "dims_mm": [
+   4607.212066650391,
+   2112.691640853882,
+   1810.9944090247154
+  ],
+  "polycount": 76868,
+  "authors": [
+   "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/flood_lights",
+  "license": "CC0 1.0"
+ },
+ "grass_medium_02": {
+  "gltf": "grass_medium_02_1k.gltf",
+  "dims_mm": [
+   3579.970385879278,
+   1406.527042388916,
+   1448.2848644256592
+  ],
+  "polycount": 1043926,
+  "authors": [
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/grass_medium_02",
+  "license": "CC0 1.0"
+ },
+ "grass_bermuda_01": {
+  "gltf": "grass_bermuda_01_1k.gltf",
+  "dims_mm": [
+   3135.906159877777,
+   1073.481559753418,
+   1059.9278211593628
+  ],
+  "polycount": 223596,
+  "authors": [
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/grass_bermuda_01",
+  "license": "CC0 1.0"
+ },
+ "island_tree_01": {
+  "gltf": "island_tree_01_lite.gltf",
+  "dims_mm": [
+   12464.419603347778,
+   4818.506717681885,
+   5027.44660153985
+  ],
+  "polycount": 3729692,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/island_tree_01",
+  "license": "CC0 1.0",
+  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+ },
+ "island_tree_02": {
+  "gltf": "island_tree_02_lite.gltf",
+  "dims_mm": [
+   8485.51321029663,
+   4078.6155462265015,
+   3408.9039135724306
+  ],
+  "polycount": 1762064,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/island_tree_02",
+  "license": "CC0 1.0",
+  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+ },
+ "island_tree_03": {
+  "gltf": "island_tree_03_lite.gltf",
+  "dims_mm": [
+   8489.88127708435,
+   2913.232445716858,
+   2615.518140606582
+  ],
+  "polycount": 4760490,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/island_tree_03",
+  "license": "CC0 1.0",
+  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+ },
+ "jacaranda_tree": {
+  "gltf": "jacaranda_tree_lite.gltf",
+  "dims_mm": [
+   24169.849395751953,
+   18028.766632080078,
+   19829.095542430878
+  ],
+  "polycount": 312356,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/jacaranda_tree",
+  "license": "CC0 1.0",
+  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+ },
+ "fir_tree_01": {
+  "gltf": "fir_tree_01_lite.gltf",
+  "dims_mm": [
+   26732.96093940735,
+   6541.954040527344,
+   19267.957717180252
+  ],
+  "polycount": 7853731,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/fir_tree_01",
+  "license": "CC0 1.0",
+  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+ },
+ "pine_tree_01": {
+  "gltf": "pine_tree_01_lite.gltf",
+  "dims_mm": [
+   26719.930171966553,
+   1300.55171251297,
+   17577.758572995663
+  ],
+  "polycount": 17427094,
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/pine_tree_01",
+  "license": "CC0 1.0",
+  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+ }
+}

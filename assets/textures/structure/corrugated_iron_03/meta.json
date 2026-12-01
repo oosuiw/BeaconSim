@@ -1,0 +1,16 @@
+{
+ "id": "corrugated_iron_03",
+ "class": "guardrail",
+ "size_m": 2.0,
+ "albedo_mean_linear": [
+  0.1534,
+  0.1849,
+  0.184
+ ],
+ "rotated_90": true,
+ "source": "https://polyhaven.com/a/corrugated_iron_03",
+ "authors": [
+  "Charlotte Baglioni"
+ ],
+ "license": "CC0 1.0"
+}

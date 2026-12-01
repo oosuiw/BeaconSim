@@ -104,6 +104,8 @@ func load_scene(scene_json: String) -> bool:
 		add_child(static_root)
 		static_meshes.clear()
 		_load_static(str(info["static_glb"]))
+		_build_roadside(info)
+		_build_terrain3d(info)
 		_build_static_lights(info)
 		static_id = sid
 		t = tlog("정적 장면(glb)", t)
@@ -231,6 +233,106 @@ func _make_noise(freq: float, normal: bool, lo: Color, hi: Color, seed_: int) ->
 		t.color_ramp = g
 	return t
 
+## 실사 스캔 텍스처를 재질에 (색·법선, 실제 크기 비율). 평균 색으로 나눠 예전 색·밝기를 유지. 없으면 false
+func _apply_scan(m: StandardMaterial3D, cls: String, base: Color) -> bool:
+	var st = info.get("struct_tex", {})
+	if st == null or not st.has(cls):
+		return false
+	var rt: Dictionary = st[cls]
+	var mean: Array = rt["mean"]
+	var c := m.albedo_color
+	m.albedo_color = Color(c.r / pow(float(mean[0]), 1.0 / 2.2), c.g / pow(float(mean[1]), 1.0 / 2.2), c.b / pow(float(mean[2]), 1.0 / 2.2))
+	m.albedo_texture = _file_tex(str(rt["dir"]) + "/albedo.jpg")
+	m.normal_enabled = true
+	m.normal_texture = _file_tex(str(rt["dir"]) + "/normal.jpg")
+	m.normal_scale = 0.8
+	var sz := 1.0 / float(rt["size_m"])
+	m.uv1_scale = Vector3(sz, sz, sz)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return true
+
+## Sky3D (MIT 애드온, godot/addons/sky_3d): 가져오기 캐시가 있어야 클래스·텍스처가 읽힘 → 없으면 false (기존 하늘)
+func _sky3d_ok() -> bool:
+	for c in ProjectSettings.get_global_class_list():
+		if str(c.get("class", "")) == "Sky3D":
+			return true
+	push_warning("Sky3D 없음 (가져오기 캐시 없음) → 기존 하늘")
+	return false
+
+## Sky3D 하늘 셰이더(구름·대기·별·달)만 쓰고 조명·안개·노출은 우리 값 그대로. 해 위치 = 우리 DirectionalLight 방향
+func _make_sky3d(env: Environment, e: Dictionary, tod: String, overcast: float) -> WorldEnvironment:
+	var S = load("res://addons/sky_3d/src/Sky3D.gd")
+	var s = S.new()
+	dyn.add_child(s)                                     # 들어가면서 기본 환경·하늘 셰이더·해/달 노드를 만듦
+	env.sky = s.environment.sky                          # Sky3D 하늘 셰이더를 우리 환경에 붙임
+	s.environment = env
+	s.game_time_enabled = false
+	s.editor_time_enabled = false
+	s.tod.process_mode = Node.PROCESS_MODE_DISABLED      # 시간 흐름 없음 (해 위치는 아래에서 직접)
+	s.tod.dome_path = NodePath("")
+	# 하늘 셰이더는 LIGHT0(해)·LIGHT1(달) 방향으로 하늘·구름 색을 정함 → Sky3D 해·달 빛은 하늘에만 (SKY_ONLY),
+	# 장면 조명은 우리 해 그대로이되 하늘 계산에서 뺌 (LIGHT_ONLY). 안 그러면 밤에 우리 '달빛'을 해로 보고 노을색 구름
+	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	s.sun.sky_mode = DirectionalLight3D.SKY_MODE_SKY_ONLY
+	s.moon.sky_mode = DirectionalLight3D.SKY_MODE_SKY_ONLY
+	s.fog_enabled = false                                # 안개는 우리 것
+	s.night_ambient_boost = false
+	s.contribution_tween_time = 0.0
+	s.sky_contribution = env.ambient_light_sky_contribution
+	s.night_sky_contribution = env.ambient_light_sky_contribution
+	# 해 위치: 우리 해 (rotation x = -고도, y = 방위) → SkyDome (sun_altitude 는 천정에서 잰 각 = 90° - 고도, 방위는 같음). 밤엔 달
+	var el := deg_to_rad(90.0 + sun.rotation_degrees.x)
+	var az := deg_to_rad(sun.rotation_degrees.y)
+	if tod == "night":
+		s.sky.moon_altitude = el
+		s.sky.moon_azimuth = az
+		s.sky.sun_altitude = deg_to_rad(120.0)           # 해는 지평선 아래
+	else:
+		s.sky.sun_altitude = el
+		s.sky.sun_azimuth = az
+	# 구름: 맑음 적게, 비·눈·안개는 거의 덮음 (날씨 강도)
+	s.sky.cumulus_coverage = lerpf(0.45, 0.95, overcast)
+	s.sky.cirrus_coverage = lerpf(0.4, 0.8, overcast)
+	s.skydome_energy = float(e.get("sky_energy", 1.0)) if tod != "night" else 0.3
+	s.sun.shadow_enabled = false                         # 하늘 전용 빛: 그림자 맵 불필요
+	s.moon.shadow_enabled = false
+	return s
+
+static func _lin(c: Color) -> Color:
+	return Color(pow(c.r, 2.2), pow(c.g, 2.2), pow(c.b, 2.2))
+
+static func _luma(c: Color) -> float:
+	return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+
+## HDR 파노라마 (캐시). 밉맵은 만들지 않음 (하늘은 화면 해상도보다 거침)
+static var hdr_cache := {}
+
+func _hdr_tex(path: String) -> Texture2D:
+	if hdr_cache.has(path):
+		return hdr_cache[path]
+	var img := Image.load_from_file(path)
+	if img == null:
+		push_warning("HDRI 읽기 실패: " + path)
+		return null
+	var t := ImageTexture.create_from_image(img)
+	hdr_cache[path] = t
+	return t
+
+## 파일 이미지 → 텍스처 (밉맵 포함, 경로별 캐시)
+static var file_tex_cache := {}
+
+func _file_tex(path: String) -> Texture2D:
+	if file_tex_cache.has(path):
+		return file_tex_cache[path]
+	var img := Image.load_from_file(path)
+	if img == null:
+		push_warning("텍스처 읽기 실패: " + path)
+		return null
+	img.generate_mipmaps()
+	var t := ImageTexture.create_from_image(img)
+	file_tex_cache[path] = t
+	return t
+
 func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = base
@@ -240,14 +342,36 @@ func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 	m.roughness = 0.85
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED     # 원본 메시의 면 방향이 섞여 있음
 	match cls:
+		"road" when info.get("road_tex") != null and base.g < 0.4:      # 콘크리트 포장(밝은 회색)은 예전 노이즈 그대로
+			# 실사 스캔 아스팔트 (Poly Haven CC0): 질감만 씀 — 평균 색으로 나눠 예전 노면 색·밝기(실기 보정값)를 그대로 유지
+			var rt: Dictionary = info["road_tex"]
+			var mean: Array = rt["mean"]
+			var col := Color(base.r * 1.09, base.g * 1.09, base.b * 1.05) * (1.0 - 0.35 * wet)
+			# 선형 평균으로 나눔 (albedo_color 는 sRGB 로 곱해지므로 평균을 sRGB 로 바꿔 나눔)
+			m.albedo_color = Color(col.r / pow(float(mean[0]), 1.0 / 2.2), col.g / pow(float(mean[1]), 1.0 / 2.2), col.b / pow(float(mean[2]), 1.0 / 2.2))
+			m.albedo_texture = _file_tex(str(rt["dir"]) + "/albedo.jpg")
+			m.normal_enabled = true
+			m.normal_texture = _file_tex(str(rt["dir"]) + "/normal.jpg")
+			m.normal_scale = 0.8
+			var sz := 1.0 / float(rt["size_m"])
+			m.uv1_scale = Vector3(sz, sz, sz)
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			if wet > 0.1:          # 물웅덩이: 거칠기 맵으로 군데군데 매끈하게
+				m.roughness = lerpf(0.92, 0.12, wet)
+				m.roughness_texture = _noise_tex(0.02, false, Color(0.2, 0.2, 0.2), Color(1, 1, 1), 9)
+			else:                  # 마른 노면: 거칠기 0.92 고정 (스캔 거칠기 맵은 일부가 매끈해 낮은 카메라에서 하늘을 반사해 하얗게 뜸)
+				m.roughness = 0.92
 		"road":
 			m.albedo_color = Color(base.r * 1.09, base.g * 1.09, base.b * 1.05) * (1.0 - 0.35 * wet)   # 보수 패치는 색이 다름
 			# 아스팔트: 실기 영상보다 거칠던 잔 질감을 줄임 (실기 노면 고주파 잡음 약 2, 전 시뮬 약 4.7)
-			m.albedo_texture = _noise_tex(0.08, false, Color(0.78, 0.78, 0.78), Color(1.08, 1.08, 1.08), 3)
-			m.normal_enabled = true
-			m.normal_texture = _noise_tex(0.25, true, Color.BLACK, Color.WHITE, 4)
-			m.normal_scale = 0.3
-			m.uv1_scale = Vector3(0.35, 0.35, 0.35)
+			if base.g >= 0.4 and _apply_scan(m, "concrete_pave", base):    # 콘크리트 포장 구간: 실사 콘크리트 (ambientCG CC0)
+				pass
+			else:
+				m.albedo_texture = _noise_tex(0.08, false, Color(0.78, 0.78, 0.78), Color(1.08, 1.08, 1.08), 3)
+				m.normal_enabled = true
+				m.normal_texture = _noise_tex(0.25, true, Color.BLACK, Color.WHITE, 4)
+				m.normal_scale = 0.3
+				m.uv1_scale = Vector3(0.35, 0.35, 0.35)
 			m.roughness = lerpf(0.92, 0.12, wet)
 			if wet > 0.1:          # 물웅덩이: 거칠기 맵으로 군데군데 매끈하게
 				m.roughness_texture = _noise_tex(0.02, false, Color(0.2, 0.2, 0.2), Color(1, 1, 1), 9)
@@ -261,10 +385,13 @@ func _mat(cls: String, base: Color, wet: float) -> StandardMaterial3D:
 			m.uv1_scale = Vector3(0.5, 0.5, 0.5)
 			m.roughness = lerpf(lerpf(0.92, 0.12, wet), lerpf(0.6, 0.2, wet), f)
 		"barrier", "tunnel":
-			m.albedo_texture = _noise_tex(0.15, false, Color(0.8, 0.8, 0.78), Color(1.05, 1.05, 1.0), 6)
-			m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+			if not _apply_scan(m, cls, base):         # 실사 콘크리트 (Poly Haven CC0), 없으면 예전 노이즈
+				m.albedo_texture = _noise_tex(0.15, false, Color(0.8, 0.8, 0.78), Color(1.05, 1.05, 1.0), 6)
+				m.uv1_scale = Vector3(0.5, 0.5, 0.5)
 			m.roughness = lerpf(0.9, 0.5, wet)
 		"guardrail", "pole":
+			if cls == "guardrail":
+				_apply_scan(m, cls, base)               # 아연도금 강판 (골을 레일 길이 방향으로 돌려 둔 텍스처)
 			m.metallic = 0.6
 			m.roughness = 0.35
 		"terrain":
@@ -314,6 +441,84 @@ static func _gltf_raw(path: String) -> Node:
 		push_error("glb 로드 실패: %s" % path)
 		return null
 	return doc.generate_scene(st)
+
+## 도로변 실사 소품 (Poly Haven glTF, 텍스처 그대로): 모델마다 한 번 읽고 인스턴스마다 복제 (정적 장면에 붙어 같은 맵이면 재사용)
+func _build_roadside(d: Dictionary) -> void:
+	var lst = d.get("roadside", [])
+	if lst == null:
+		return
+	var holder := Node3D.new()
+	holder.name = "roadside"
+	static_root.add_child(holder)
+	for e in lst:
+		var src := _gltf_raw(str(e["gltf"]))
+		if src == null:
+			continue
+		for a in e["xf"]:
+			var inst: Node3D = src.duplicate() if src is Node3D else null
+			if inst == null:
+				continue
+			inst.transform = xf(a)
+			holder.add_child(inst)
+		src.free()
+
+## Terrain3D (MIT GDExtension, godot/addons/terrain_3d): 도로 주변 넓은 지형 (화면 전용).
+## 높이맵·제어맵은 파이썬(beacon_sim/terrain3d.py)이 만들고, 도로 띠 지형 메시(라이다·라벨과 같은 것)는 화면에서만 숨김 (라벨 복제본은 그대로)
+var terrain3d: Node3D = null
+
+func _build_terrain3d(d: Dictionary) -> void:
+	terrain3d = null
+	var t3: Variant = d.get("terrain3d")
+	if t3 == null or not ClassDB.class_exists("Terrain3D"):
+		return
+	var w := int(t3["w"])
+	var h := int(t3["h"])
+	var hb := FileAccess.get_file_as_bytes(str(t3["height"]))
+	var cb := FileAccess.get_file_as_bytes(str(t3["control"]))
+	if hb.size() != w * h * 4 or cb.size() != w * h * 4:
+		push_warning("Terrain3D 높이맵 크기 불일치")
+		return
+	var t = ClassDB.instantiate("Terrain3D")
+	t.name = "Terrain3D"
+	static_root.add_child(t)
+	t.free_editor_textures = false
+	t.region_size = 1024
+	t.vertex_spacing = float(t3["spacing"])
+	t.render_layers = 8                                  # 지형 레이어 (메인 뷰에서 켜고 끔, 센서 카메라에 보임)
+	t.cast_shadows = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	t.collision_mode = 0                                 # 충돌 없음 (물리는 파이썬)
+	t.material.world_background = 0                      # 지형 밖은 비움
+	t.material.auto_shader_enabled = true                # 경사로: 평지 풀(0), 가파른 곳 바위(1)
+	t.material.projection_enabled = true                 # 가파른 면은 옆에서 투영 (절토면 바위가 늘어나지 않게)
+	t.material.set_shader_param("auto_base_texture", 1)
+	t.material.set_shader_param("auto_overlay_texture", 0)
+	t.material.set_shader_param("auto_slope", 2.5)
+	t.material.set_shader_param("blend_sharpness", 0.9)
+	var td := str(t3["tex_dir"])
+	var grass = ClassDB.instantiate("Terrain3DTextureAsset")
+	grass.name = "grass"
+	grass.albedo_texture = _file_tex(td + "/ground037_alb_ht.png")
+	grass.normal_texture = _file_tex(td + "/ground037_nrm_rgh.png")
+	grass.uv_scale = 0.12
+	grass.albedo_color = Color(0.47, 0.63, 0.53)         # 텍스처 평균(sRGB 0.62 0.60 0.38) → 예전 지형 색(실기 보정값 근처)
+	var rock = ClassDB.instantiate("Terrain3DTextureAsset")
+	rock.name = "rock"
+	rock.albedo_texture = _file_tex(td + "/rock023_alb_ht.png")
+	rock.normal_texture = _file_tex(td + "/rock023_nrm_rgh.png")
+	rock.uv_scale = 0.06
+	rock.albedo_color = Color(0.8, 0.8, 0.8)
+	t.assets.set_texture_asset(0, grass)
+	t.assets.set_texture_asset(1, rock)
+	var himg := Image.create_from_data(w, h, false, Image.FORMAT_RF, hb)
+	var cimg := Image.create_from_data(w, h, false, Image.FORMAT_RF, cb)
+	t.data.import_images([himg, cimg, null], Vector3(float(t3["x0"]), 0.0, float(t3["z0"])), 0.0, 1.0)
+	if robot:
+		t.clipmap_target = robot                         # 세밀한 LOD 는 비콘 주변 (센서 카메라가 보는 곳)
+	terrain3d = t
+	for sm in static_meshes:                             # 띠 지형 메시는 화면에서 숨김 (터널 덮개는 보임)
+		var mi: MeshInstance3D = sm[0]
+		if sm[1] == "terrain" and not String(mi.name).ends_with("__cover"):
+			mi.layers = 0
 
 func _load_static(path: String) -> void:
 	var root := _gltf(path)
@@ -594,6 +799,20 @@ func _build_env(e: Dictionary) -> void:
 		sky_mat.sky_energy_multiplier = float(e.get("sky_energy", 1.0))
 		sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(sc[0], sc[1], sc[2]) * 0.9, 0.35 * (1.0 - clampf(el / 40.0, 0.0, 1.0)))
 	env.tonemap_exposure = 1.0
+	# 실사 하늘 HDRI (Poly Haven CC0 퓨어스카이): 배경·주변광·반사에 씀. 해(직사광)는 위 DirectionalLight 그대로.
+	#   밝기 = 절차 하늘 평균 밝기에 맞춤 (자동 노출·실기 보정값 유지), 하늘을 돌려 HDRI 해 방위를 DirectionalLight 방위에 맞춤
+	var hd = info.get("sky_hdri")
+	if hd != null:
+		var tex := _hdr_tex(str(hd["path"]))
+		if tex != null:
+			var top_l := _lin(sky_mat.sky_top_color)
+			var hor_l := _lin(sky_mat.sky_horizon_color)
+			var target := 0.5 * (_luma(top_l) + _luma(hor_l)) * sky_mat.sky_energy_multiplier
+			var pano := PanoramaSkyMaterial.new()
+			pano.panorama = tex
+			pano.energy_multiplier = target / maxf(float(hd["mean_lum_up"]), 1e-4)
+			sky.sky_material = pano
+			env.sky_rotation = Vector3(0.0, deg_to_rad(sun.rotation_degrees.y - float(hd["sun_az_deg"])), 0.0)
 	# 주변광 세기: 시간대별 (고정 색 주변광이 밤에도 그대로면 벽·노면이 회색으로 밝게 뜸)
 	env.ambient_light_energy = {"day": 1.0, "dusk": 0.45}.get(tod, 0.04 + 0.12 * float(e.get("sky_glow", 0.2)) + 0.05 * float(e.get("moon", 0.5)))
 	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
@@ -619,9 +838,12 @@ func _build_env(e: Dictionary) -> void:
 		env.ssr_fade_in = 0.1
 		env.ssr_fade_out = 3.0
 		env.ssr_depth_tolerance = 0.3
-	world_env = WorldEnvironment.new()
-	world_env.environment = env
-	dyn.add_child(world_env)
+	if str(info.get("sky_mode", "")) == "sky3d" and _sky3d_ok():
+		world_env = _make_sky3d(env, e, tod, overcast)
+	else:
+		world_env = WorldEnvironment.new()
+		world_env.environment = env
+		dyn.add_child(world_env)
 
 ## 정적: 가로등 등기구 모양(밤에만 빛남 → 재질은 동적에서 조절), 터널등(항상 켜짐)
 func _build_static_lights(d: Dictionary) -> void:

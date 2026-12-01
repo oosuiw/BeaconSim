@@ -1,0 +1,210 @@
+{
+ "overcast_soil_puresky": {
+  "file": "overcast_soil_puresky.hdr",
+  "category": "day_overcast",
+  "sun_az_deg": 11.8,
+  "sun_el_deg": 34.8,
+  "mean_lum_up": 1.27092,
+  "peak_before_clip": 5.3,
+  "clip": 12.769,
+  "source": "https://polyhaven.com/a/overcast_soil_puresky",
+  "authors": [
+   "Jarod Guest",
+   "Sergej Majboroda"
+  ],
+  "license": "CC0 1.0"
+ },
+ "syferfontein_6d_clear_puresky": {
+  "file": "syferfontein_6d_clear_puresky.hdr",
+  "category": "dusk",
+  "sun_az_deg": -35.7,
+  "sun_el_deg": 5.9,
+  "mean_lum_up": 0.58555,
+  "peak_before_clip": 139297.2,
+  "clip": 74.41,
+  "source": "https://polyhaven.com/a/syferfontein_6d_clear_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "kloofendal_43d_clear_puresky": {
+  "file": "kloofendal_43d_clear_puresky.hdr",
+  "category": "day_clear",
+  "sun_az_deg": -36.1,
+  "sun_el_deg": 42.9,
+  "mean_lum_up": 0.48081,
+  "peak_before_clip": 110947.3,
+  "clip": 17.956,
+  "source": "https://polyhaven.com/a/kloofendal_43d_clear_puresky",
+  "authors": [
+   "Greg Zaal"
+  ],
+  "license": "CC0 1.0"
+ },
+ "kloppenheim_07_puresky": {
+  "file": "kloppenheim_07_puresky.hdr",
+  "category": "night_overcast",
+  "sun_az_deg": -35.5,
+  "sun_el_deg": 37.9,
+  "mean_lum_up": 0.33152,
+  "peak_before_clip": 14.7,
+  "clip": 5.516,
+  "source": "https://polyhaven.com/a/kloppenheim_07_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "qwantani_night_puresky": {
+  "file": "qwantani_night_puresky.hdr",
+  "category": "night_clear",
+  "sun_az_deg": -47.1,
+  "sun_el_deg": 35.3,
+  "mean_lum_up": 0.85803,
+  "peak_before_clip": 217.2,
+  "clip": 57.137,
+  "source": "https://polyhaven.com/a/qwantani_night_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "qwantani_sunset_puresky": {
+  "file": "qwantani_sunset_puresky.hdr",
+  "category": "dusk",
+  "sun_az_deg": -35.9,
+  "sun_el_deg": 6.1,
+  "mean_lum_up": 1.06474,
+  "peak_before_clip": 58785.2,
+  "clip": 42.002,
+  "source": "https://polyhaven.com/a/qwantani_sunset_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "kloofendal_overcast_puresky": {
+  "file": "kloofendal_overcast_puresky.hdr",
+  "category": "day_overcast",
+  "sun_az_deg": -33.1,
+  "sun_el_deg": 22.9,
+  "mean_lum_up": 1.23605,
+  "peak_before_clip": 6.0,
+  "clip": 20.94,
+  "source": "https://polyhaven.com/a/kloofendal_overcast_puresky",
+  "authors": [
+   "Greg Zaal"
+  ],
+  "license": "CC0 1.0"
+ },
+ "kloppenheim_06_puresky": {
+  "file": "kloppenheim_06_puresky.hdr",
+  "category": "dusk",
+  "sun_az_deg": -37.6,
+  "sun_el_deg": 8.0,
+  "mean_lum_up": 0.94201,
+  "peak_before_clip": 33.0,
+  "clip": 26.806,
+  "source": "https://polyhaven.com/a/kloppenheim_06_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "farm_field_puresky": {
+  "file": "farm_field_puresky.hdr",
+  "category": "day_partly",
+  "sun_az_deg": -36.4,
+  "sun_el_deg": 50.9,
+  "mean_lum_up": 1.25633,
+  "peak_before_clip": 40.0,
+  "clip": 33.73,
+  "source": "https://polyhaven.com/a/farm_field_puresky",
+  "authors": [
+   "Dimitrios Savva",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "kloofendal_48d_partly_cloudy_puresky": {
+  "file": "kloofendal_48d_partly_cloudy_puresky.hdr",
+  "category": "day_partly",
+  "sun_az_deg": -34.2,
+  "sun_el_deg": 47.9,
+  "mean_lum_up": 0.47122,
+  "peak_before_clip": 72558.8,
+  "clip": 53.118,
+  "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "kloppenheim_05_puresky": {
+  "file": "kloppenheim_05_puresky.hdr",
+  "category": "day_partly",
+  "sun_az_deg": -35.8,
+  "sun_el_deg": 74.5,
+  "mean_lum_up": 0.42706,
+  "peak_before_clip": 117309.0,
+  "clip": 55.115,
+  "source": "https://polyhaven.com/a/kloppenheim_05_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "qwantani_noon_puresky": {
+  "file": "qwantani_noon_puresky.hdr",
+  "category": "day_clear",
+  "sun_az_deg": -36.1,
+  "sun_el_deg": 49.8,
+  "mean_lum_up": 0.18726,
+  "peak_before_clip": 135094.1,
+  "clip": 8.888,
+  "source": "https://polyhaven.com/a/qwantani_noon_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "syferfontein_18d_clear_puresky": {
+  "file": "syferfontein_18d_clear_puresky.hdr",
+  "category": "day_clear",
+  "sun_az_deg": -35.8,
+  "sun_el_deg": 18.4,
+  "mean_lum_up": 0.28911,
+  "peak_before_clip": 232188.3,
+  "clip": 24.614,
+  "source": "https://polyhaven.com/a/syferfontein_18d_clear_puresky",
+  "authors": [
+   "Greg Zaal",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ },
+ "mud_road_puresky": {
+  "file": "mud_road_puresky.hdr",
+  "category": "day_overcast",
+  "sun_az_deg": 88.5,
+  "sun_el_deg": 61.7,
+  "mean_lum_up": 0.50808,
+  "peak_before_clip": 0.8,
+  "clip": 3.171,
+  "source": "https://polyhaven.com/a/mud_road_puresky",
+  "authors": [
+   "Sergey Rudavin",
+   "Jarod Guest"
+  ],
+  "license": "CC0 1.0"
+ }
+}

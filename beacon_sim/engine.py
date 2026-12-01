@@ -18,7 +18,7 @@ from .environment import EnvParams, notice_scale, resolve as resolve_env
 from .gnss import GnssF9P, GnssParams
 from .roadgen import RoadParams, generate
 from .sensors import ARS408, Pandar40P, Tele15, entity_id
-from .traffic import Scenario, ScenarioParams, TrafficParams, TrafficSim, resolve_seed
+from .traffic import PROP_KINDS, Scenario, ScenarioParams, TrafficParams, TrafficSim, resolve_seed
 
 _RGL_LOCK = threading.Lock()
 
@@ -37,7 +37,8 @@ class SimEngine:
         tp = TrafficParams(**cfg['traffic'])
         tp.max_vehicles = max(tp.max_vehicles, 50 * self.model.params.lanes)    # 차로가 많으면 슬롯도 (6차로 → 300)
         self.traffic = TrafficSim(self.model, self.scn, tp, cfg['scenario']['seed'])
-        self.env = resolve_env(EnvParams(**cfg.get('environment', {})), cfg['scenario']['seed'])
+        self.env_params = EnvParams(**cfg.get('environment', {}))
+        self.env = resolve_env(self.env_params, cfg['scenario']['seed'])
         self.gnss = GnssF9P(self.model, GnssParams(**cfg.get('gnss', {})), cfg['scenario']['seed'])
         self.robot_links, links_meta, _ = load_robot_links()
         self.kin = RobotKin(robot_cfg, links_meta)
@@ -81,6 +82,8 @@ class SimEngine:
                 if cfg[name]['enabled']:
                     self.sensors[name] = cls(cfg[name])
                     self.sensors[name].env = self.env
+                    if name in ('pandar40p', 'tele15') and cfg.get('vehicle_materials', True):
+                        self.sensors[name].retro_hook = self._vehicle_retro
         phase = {'pandar40p': 0.0, 'tele15': 0.03, 'ars408': 0.06}
         self.next_fire = {k: phase[k] for k in self.sensors}
         self.period = {k: 1.0 / cfg[k]['rate_hz'] for k in self.sensors}
@@ -107,6 +110,20 @@ class SimEngine:
             mesh = rgl.Mesh(p.v, p.f)
             self._meshes.append(mesh)
             self._ents.append(rgl.Entity(mesh, entity_id=entity_id(p.cls, k), laser_retro=p.retro))
+        # 도로변 실사 소품 (Poly Haven, roadside.py): 같은 glTF 메시로 레이캐스트. 철망 판은 빼고 기둥만
+        from . import roadside
+        k = len(self.parts)
+        for name, Ts in roadside.instances_by_name(self.model).items():
+            cls, _sc, lidar = roadside.SPEC[name]
+            if not lidar:
+                continue
+            mesh = rgl.Mesh(*roadside.mesh(name))
+            self._meshes.append(mesh)
+            for T in Ts:
+                e = rgl.Entity(mesh, entity_id=entity_id(cls, k), laser_retro=scene.RETRO[cls])
+                e.set_transform(T)
+                self._ents.append(e)
+                k += 1
         meshes = {}
         self.npc_entities = []
         self.trailer_entities = {}               # 슬롯 → (RGL 물체, 킹핀 x) — 세미 트레일러의 트레일러 (꺾임)
@@ -132,13 +149,16 @@ class SimEngine:
             self.npc_entities.append(rgl.Entity(meshes[sp.key], entity_id=entity_id('vehicle', i),
                                                 laser_retro=scene.RETRO['vehicle']))
         self.npc_kind = {i: sp.kind for i, sp in enumerate(self.traffic.specs)}
+        self.rng_refl = np.random.default_rng(7)
+        self.npc_scale = None                    # (N,3) 차량 치수 배율 (학습 데이터 생성기만 씀)
+        self._npc_T, self._art = None, None
         self.npc_label = np.array([scene.CLASS['truck' if sp.kind == 'truck' else 'bus' if sp.kind == 'bus' else 'vehicle']
                                    for sp in self.traffic.specs] or [scene.CLASS['vehicle']], np.uint32)
         self.accident = self.scn.accident_poses()
         for k, (sp, T) in enumerate(self.accident):
             mesh = rgl.Mesh(*scene.vehicle_mesh(sp.kind, sp.length, sp.width, sp.height, sp.model, sp.variant))
             self._meshes.append(mesh)
-            cls = 'pedestrian' if sp.kind == 'pedestrian' else 'accident'          # 보행자도 같은 목록 (번호 공유)
+            cls = 'pedestrian' if sp.kind == 'pedestrian' else 'barrier' if sp.kind in PROP_KINDS else 'accident'  # 같은 목록 (번호 공유), 소품 = 도로 시설
             e = rgl.Entity(mesh, entity_id=entity_id(cls, k), laser_retro=scene.RETRO[cls])
             e.set_transform(T)
             self._ents.append(e)
@@ -308,7 +328,7 @@ class SimEngine:
             return '터널 벽' if m.in_tunnel(s_c) else '가드레일'
         for sp, T in self.accident:
             if np.linalg.norm(T[:2, 3] - [x, y]) < 8 and self._obb_overlap(R, self._veh_rect(sp, T)):
-                return '보행자' if sp.kind == 'pedestrian' else '사고 차량'
+                return '보행자' if sp.kind == 'pedestrian' else '라바콘·공사 장비' if sp.kind in PROP_KINDS else '사고 차량'
         Ts, _ = self.traffic.poses_at(self.t)
         near = np.nonzero(self.traffic.active & (np.linalg.norm(Ts[:, :2, 3] - [x, y], axis=1) < 12))[0]
         for i in near:
@@ -428,7 +448,11 @@ class SimEngine:
                 with self.lock:
                     Ts, _ = self.traffic.poses_at(self.t)
                 # 움직인 차량만 RGL 에 보낸다 (비활성 차량은 지하에 그대로 → 매번 200대 호출하던 것 제거)
-                M = np.ascontiguousarray(Ts[:, :3, :4], dtype=np.float32)
+                self._npc_T = Ts
+                Mf = Ts[:, :3, :4].copy()
+                if self.npc_scale is not None:                 # 학습 데이터 생성: 차량마다 치수 흔들기 (로컬 x·y·z 배율)
+                    Mf[:, :3, :3] = Mf[:, :3, :3] * self.npc_scale[:, None, :]
+                M = np.ascontiguousarray(Mf, dtype=np.float32)
                 last = getattr(self, '_npc_last', None)
                 changed = range(len(M)) if last is None or last.shape != M.shape else \
                     np.nonzero((M != last).any(axis=(1, 2)))[0]
@@ -437,8 +461,12 @@ class SimEngine:
                 self._npc_last = M
                 if self.trailer_entities:            # 트레일러: 트랙터 포즈 · 킹핀 이동 · 꺾임 회전
                     art = self.traffic.trailer_angle()
+                    self._art = art
                     for i, (ent, hx) in self.trailer_entities.items():
-                        ent.set_mat(np.ascontiguousarray((Ts[i] @ vehicles.hitch_T(hx, art[i]))[:3, :4], dtype=np.float32))
+                        T2 = (Ts[i] @ vehicles.hitch_T(hx, art[i]))[:3, :4].copy()
+                        if self.npc_scale is not None:
+                            T2[:3, :3] = T2[:3, :3] * self.npc_scale[i][None, :]
+                        ent.set_mat(np.ascontiguousarray(T2, dtype=np.float32))
                 for name in due:
                     self.next_fire[name] += self.period[name]
                     t0 = time.perf_counter()
@@ -473,6 +501,49 @@ class SimEngine:
             self.latest.update(fired)
             self.new_events += ev
         return fired, ev
+
+    def _vehicle_retro(self, xyz_s, eid, retro, T_ws):
+        """차량에 맞은 점의 반사율을 부위·도장색별로 (veh_refl). xyz_s: 센서 좌표. → (반사율, 버릴 점)"""
+        from . import veh_refl
+        from .sensors import ID_SCALE
+        retro = np.array(retro, np.float64)
+        drop = np.zeros(len(retro), bool)
+        cls, inst = eid // ID_SCALE, eid % ID_SCALE
+        C = scene.CLASS
+        hit = np.isin(cls, [C['vehicle'], C['trailer'], C['accident']])
+        if not hit.any() or self._npc_T is None:
+            return retro, drop
+        pw = xyz_s[hit] @ T_ws[:3, :3].T + T_ws[:3, 3]
+        ch, ih = cls[hit], inst[hit]
+        r_h, d_h = retro[hit], drop[hit]
+        for c, i in set(zip(ch.tolist(), ih.tolist())):
+            if c == C['accident']:
+                if i >= len(self.accident):
+                    continue
+                sp, T = self.accident[i]
+                key, sc = ('car', sp.model, sp.variant), np.ones(3)
+            else:
+                if i >= len(self.traffic.specs):
+                    continue
+                sp = self.traffic.specs[i]
+                T = self._npc_T[i]
+                sc = self.npc_scale[i] if self.npc_scale is not None else np.ones(3)
+                if c == C['trailer']:
+                    if i not in self.trailer_entities or self._art is None:
+                        continue
+                    T = T @ vehicles.hitch_T(self.trailer_entities[i][1], self._art[i])
+                    key = ('trailer', sp.model, 0)
+                else:
+                    key = ('car', sp.model, sp.variant)
+            if not sp.model or sp.kind == 'pedestrian':
+                continue
+            m = (ch == c) & (ih == i)
+            loc = (pw[m] - T[:3, 3]) @ T[:3, :3] / sc
+            cargo = vehicles.MODELS[sp.model].cargo_color if sp.model in vehicles.MODELS else None
+            r, d = veh_refl.apply(loc, key, sp.color, cargo, r_h[m], self.rng_refl)
+            r_h[m], d_h[m] = r, d
+        retro[hit], drop[hit] = r_h, d_h
+        return retro, drop
 
     def _fire(self, name):
         frame, T_bs = self.kin.mount(name, self.mast_q)

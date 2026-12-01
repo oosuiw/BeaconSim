@@ -1,0 +1,209 @@
+{
+ "fern_a": {
+  "src": "fern_02",
+  "size_m": [
+   0.552,
+   0.287,
+   0.613
+  ],
+  "tris": 784
+ },
+ "fern_b": {
+  "src": "fern_02",
+  "size_m": [
+   0.99,
+   0.428,
+   0.894
+  ],
+  "tris": 2384
+ },
+ "fern_c": {
+  "src": "fern_02",
+  "size_m": [
+   0.874,
+   0.349,
+   0.765
+  ],
+  "tris": 2248
+ },
+ "fern_d": {
+  "src": "fern_02",
+  "size_m": [
+   0.573,
+   0.213,
+   0.593
+  ],
+  "tris": 816
+ },
+ "nettle_tall_a": {
+  "src": "nettle_plant",
+  "size_m": [
+   0.104,
+   0.217,
+   0.09
+  ],
+  "tris": 6984
+ },
+ "nettle_tall_b": {
+  "src": "nettle_plant",
+  "size_m": [
+   0.082,
+   0.193,
+   0.095
+  ],
+  "tris": 8080
+ },
+ "nettle_medium_a": {
+  "src": "nettle_plant",
+  "size_m": [
+   0.077,
+   0.131,
+   0.089
+  ],
+  "tris": 5896
+ },
+ "nettle_medium_b": {
+  "src": "nettle_plant",
+  "size_m": [
+   0.065,
+   0.105,
+   0.066
+  ],
+  "tris": 5664
+ },
+ "boulder": {
+  "src": "boulder_01",
+  "size_m": [
+   1.272,
+   1.004,
+   1.83
+  ],
+  "tris": 66122
+ },
+ "rock_moss_1": {
+  "src": "rock_moss_set_01",
+  "size_m": [
+   2.238,
+   1.473,
+   3.369
+  ],
+  "tris": 11000
+ },
+ "rock_moss_2": {
+  "src": "rock_moss_set_01",
+  "size_m": [
+   2.655,
+   1.262,
+   3.264
+  ],
+  "tris": 10996
+ },
+ "rock_moss_3": {
+  "src": "rock_moss_set_01",
+  "size_m": [
+   2.109,
+   1.1,
+   2.08
+  ],
+  "tris": 5000
+ },
+ "rock_moss_4": {
+  "src": "rock_moss_set_01",
+  "size_m": [
+   2.128,
+   1.768,
+   1.965
+  ],
+  "tris": 10589
+ },
+ "rock_moss_5": {
+  "src": "rock_moss_set_01",
+  "size_m": [
+   1.817,
+   1.205,
+   2.999
+  ],
+  "tris": 16548
+ },
+ "rock_moss_6": {
+  "src": "rock_moss_set_01",
+  "size_m": [
+   2.126,
+   1.262,
+   2.757
+  ],
+  "tris": 8994
+ },
+ "epole_1": {
+  "src": "modular_electricity_poles",
+  "size_m": [
+   1.2,
+   6.13,
+   1.957
+  ],
+  "tris": 31932
+ },
+ "epole_2": {
+  "src": "modular_electricity_poles",
+  "size_m": [
+   1.2,
+   6.13,
+   0.852
+  ],
+  "tris": 26466
+ },
+ "epole_3": {
+  "src": "modular_electricity_poles",
+  "size_m": [
+   1.287,
+   6.13,
+   0.852
+  ],
+  "tris": 35012
+ },
+ "fence_panel": {
+  "src": "modular_chainlink_fence",
+  "size_m": [
+   1.914,
+   2.37,
+   0.049
+  ],
+  "tris": 3054
+ },
+ "fence_post": {
+  "src": "modular_chainlink_fence",
+  "size_m": [
+   0.15,
+   2.523,
+   0.148
+  ],
+  "tris": 5062
+ },
+ "concrete_barrier_a": {
+  "src": "concrete_road_barrier",
+  "size_m": [
+   1.545,
+   0.831,
+   0.639
+  ],
+  "tris": 60928
+ },
+ "concrete_barrier_b": {
+  "src": "concrete_road_barrier_02",
+  "size_m": [
+   1.565,
+   1.112,
+   0.442
+  ],
+  "tris": 23822
+ },
+ "flood_light": {
+  "src": "flood_lights",
+  "size_m": [
+   0.778,
+   1.788,
+   1.282
+  ],
+  "tris": 11758
+ }
+}

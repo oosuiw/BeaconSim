@@ -36,6 +36,8 @@ class EnvParams:
     # 빛의 색 (카메라). -1 / 'random' 이면 실행마다 랜덤
     sun_elev: float = -1.0         # 해 고도 [°] (낮 15~70, 황혼 -3~8). 낮을수록 빛이 붉고 약함
     lamp_type: str = 'random'      # random | sodium(나트륨 2000K 주황) | led_warm(3000K) | led_cool(4500K)
+    sky_hdri: str = 'random'       # 하늘 배경: random(시간대·날씨에 맞는 실사 HDRI 중 환경 시드로, 낮은 30 % Sky3D) | procedural(예전 절차 하늘) |
+    #                                sky3d (Sky3D 애드온: 실시간 구름·대기, 별·달) | HDRI 이름 (assets/sky/hdri)
 
     def to_dict(self):
         return asdict(self)

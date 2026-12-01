@@ -24,6 +24,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import fields
 
+import cv2
 import numpy as np
 
 from . import __version__, scene, ui_schema
@@ -306,7 +307,7 @@ class Backend(CondMixin):
             return
         if not os.path.isdir(self.scene_dir):
             return
-        keep = {f'w{self.world_seq}', f'static_{self.map_seq}.glb'}
+        keep = {f'w{self.world_seq}', f'static_{self.map_seq}.glb', f'static_{self.map_seq}.glb.t3d'}
         for d in os.listdir(self.scene_dir):
             if d not in keep:
                 p = os.path.join(self.scene_dir, d)
@@ -597,6 +598,8 @@ class Server:
         import concurrent.futures
         self.cam_pool = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix='cam_isp')
         self.cam_future = None
+        self.cam_dump = None            # ROS 없이 카메라 영상을 파일로 (서버 수집·속도 측정): 폴더
+        self.cam_dump_n = 0
         self.export_was_busy = False
         shm = '/dev/shm' if os.path.isdir('/dev/shm') else CACHE_DIR
         self.cam_path = os.path.join(shm, f'beaconsim_view_{os.getpid()}.rgb')
@@ -607,6 +610,8 @@ class Server:
         # 폰트는 실행 인자로 넘겨 창이 처음 그려질 때부터 쓰게 한다 (Godot 은 시스템 폰트를 쓰지 않으므로 없으면 한글이 □)
         self.fonts = ui_fonts()
         self.icons = os.path.join(ROOT, 'assets', 'fonts', 'Font_Awesome_6_Free-Solid-900.otf')
+        from .godot_link import ensure_imported
+        ensure_imported(project_dir())                # Sky3D 애드온 가져오기 캐시 (처음 한 번)
         cmd = [godot_bin(), '--path', project_dir(), '--resolution', f'{window[0]}x{window[1]}', '--',
                '--client', f'--port={self.port}', f'--font-medium={self.fonts["Medium"]}',
                f'--font-bold={self.fonts["Bold"]}', f'--font-icons={self.icons}', *extra]
@@ -917,9 +922,9 @@ class Server:
         for ev in snap['events']:
             if ev[1] == 'mast':
                 be.log(f'[{ev[0]:.1f}s] {ev[3]}')
-            elif ev[1] in ('crash', 'scc_lock', 'beacon_contact', 'beacon_damaged', 'spawn', 'manual'):
+            elif ev[1] in ('crash', 'scc_lock', 'beacon_contact', 'beacon_damaged', 'spawn', 'manual', 'prop_hit'):
                 be.log(f'[{ev[0]:.1f}s] 차량 #{ev[2] if ev[2] >= 0 else "-"} {ev[3]}')
-                kind = {'crash': 'error', 'beacon_damaged': 'error', 'beacon_contact': 'warn', 'scc_lock': 'scc',
+                kind = {'crash': 'error', 'beacon_damaged': 'error', 'beacon_contact': 'warn', 'scc_lock': 'scc', 'prop_hit': 'warn',
                         'manual': 'ok'}.get(ev[1])
                 if kind:
                     be.toast(ev[3], kind)
@@ -976,9 +981,9 @@ class Server:
     # ---- ROS 카메라: Godot 이 같은 월드에서 그린 영상을 받아 렌즈 왜곡 후 발행
     def _camera(self, snap):
         ros = self.be.ros
-        if ros is None or not ros.ok:
+        if (ros is None or not ros.ok) and not self.cam_dump:
             return
-        if self.cam_pending is not None and time.time() - self.cam_pending[1] > 2.0:
+        if self.cam_pending is not None and time.time() - self.cam_pending[1] > (30.0 if self.cam_dump else 2.0):
             self.cam_pending = None
             self.cam_stats['drop'] += 1
         if self.cam_pending is None and snap['t'] >= self.cam_next_t:
@@ -1020,6 +1025,16 @@ class Server:
     def _cam_publish(self, raw, lab, t, t_pub):
         try:
             img = self.be.isp.process(self.be.cam.distort(raw))
+            if self.cam_dump:                              # ROS 대신 파일: 발행할 영상과 같은 것 (RGB → PNG 는 BGR 로)
+                k = self.cam_dump_n
+                self.cam_dump_n += 1
+                cv2.imwrite(os.path.join(self.cam_dump, f'img_{k:06d}.png'), img[..., ::-1])
+                if lab is not None:
+                    cv2.imwrite(os.path.join(self.cam_dump, f'lab_{k:06d}.png'), self.be.cam.distort_nearest(lab))
+                with open(os.path.join(self.cam_dump, 'frames.csv'), 'a') as f:
+                    f.write(f'{k},{t:.3f},{time.time():.3f}\n')
+                self.cam_stats['pub'].append(time.time() - t_pub)
+                return
             frame = self.be.base_cfg['camera']['optical_frame']
             self.be.ros.publish_camera(img, t, self.be.cam, frame)
             if lab is not None:
@@ -1159,6 +1174,8 @@ def main():
     ap.add_argument('--shot-show', default=None, help='캡처 때 켤 표시 "pandar,tele,radar"')
     ap.add_argument('--shot-burst', default=None, help='여러 장 캡처 "장수,간격초" (파일명 _000 …)')
     ap.add_argument('--spawn-at', type=float, default=None, help='테스트용: 심 시각 이 초에 수동 스폰 버튼을 한 번 누름 (개발 모드)')
+    ap.add_argument('--cam-dump', default=None, help='ROS 없이 카메라 영상·라벨을 이 폴더에 PNG 로 저장')
+    ap.add_argument('--camera-only', action='store_true', help='Godot 메인 화면·UI 를 그리지 않음 (서버 수집용)')
     ap.add_argument('--selftest', default=None, help='테스트용: UI 자체 시험 (입력 주입) 후 결과 화면을 이 폴더에 저장하고 종료')
     a = ap.parse_args()
     be = Backend(ros=not a.no_ros)
@@ -1190,10 +1207,15 @@ def main():
         extra.append('--shot-help')
     if a.selftest:
         extra.append(f'--selftest={os.path.abspath(a.selftest)}')
+    if a.camera_only:
+        extra.append('--camera-only')
     if a.scenario:
         be.load_scenario_yaml(a.scenario)
     srv = Server(be, (w, h), extra, start_mode=a.mode)
     srv.spawn_at = a.spawn_at
+    if a.cam_dump:
+        os.makedirs(a.cam_dump, exist_ok=True)
+        srv.cam_dump = os.path.abspath(a.cam_dump)
 
     def stop(*_):
         srv.running = False

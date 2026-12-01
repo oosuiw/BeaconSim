@@ -1,0 +1,16 @@
+{
+ "id": "asphalt_03",
+ "size_m": 2.05,
+ "albedo_mean_linear": [
+  0.0841,
+  0.0553,
+  0.0376
+ ],
+ "rough_mean": 0.79,
+ "source": "https://polyhaven.com/a/asphalt_03",
+ "authors": [
+  "Dario Barresi",
+  "Charlotte Baglioni"
+ ],
+ "license": "CC0 1.0"
+}

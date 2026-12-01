@@ -1,0 +1,16 @@
+{
+ "id": "concrete_layers_02",
+ "class": "barrier",
+ "size_m": 2.0,
+ "albedo_mean_linear": [
+  0.2104,
+  0.1994,
+  0.1792
+ ],
+ "rotated_90": false,
+ "source": "https://polyhaven.com/a/concrete_layers_02",
+ "authors": [
+  "Rob Tuytel"
+ ],
+ "license": "CC0 1.0"
+}

@@ -1,0 +1,17 @@
+{
+ "id": "concrete_wall_008",
+ "class": "barrier",
+ "size_m": 2.71,
+ "albedo_mean_linear": [
+  0.2715,
+  0.2417,
+  0.1631
+ ],
+ "rotated_90": false,
+ "source": "https://polyhaven.com/a/concrete_wall_008",
+ "authors": [
+  "Dario Barresi",
+  "Charlotte Baglioni"
+ ],
+ "license": "CC0 1.0"
+}

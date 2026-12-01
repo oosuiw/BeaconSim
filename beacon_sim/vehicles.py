@@ -1,4 +1,4 @@
-"""차종 카탈로그 + 절차적 차량 메시 (외부 모델 파일 없음).
+"""차종 카탈로그 + 절차적 차량 메시 + 외부 CC0 모델 (assets/vehicles/, 라이선스 파일 같이).
 
 차종마다 실제 국내 판매 차급의 치수(전장·전폭·전고, 공개 제원 기준 근사)와 차체 형태(세단·해치/SUV·MPV·캡오버 트럭·버스)를
 코드로 만든다. 실차 디자인(얼굴·로고)을 베끼지 않고, '그 차급처럼 보이는' 실루엣과 비율만 맞춘다.
@@ -31,6 +31,7 @@ class Model:
     dual: tuple = ()            # 복륜(뒤 차축) 여부
     cargo_color: tuple = (0.78, 0.79, 0.80)
     note: str = ''
+    src: str = ''                # 외부 모델 (assets/vehicles/ 아래 .glb). 비우면 절차 메시
 
 
 # 승용·소형 (차량 1대마다 대형차 비율 truck_ratio 를 뺀 나머지에서 고름). 치수 = 공개 제원 근사.
@@ -84,6 +85,47 @@ HEAVY = [
 # 세미 트레일러 치수 (트레일러 좌표: 원점 = 킹핀(연결점), x 전방)
 SEMI = dict(tractor_len=6.0, cab_h=3.3, hitch_from_rear=1.3, trailer_len=13.2, kingpin=1.3,
             trailer_axles=(-8.6, -9.9, -11.2))
+
+# 외부 CC0 모델 (Kenney Car Kit 3.1, kenney.nl, CC0). 장난감 비율이라 차체는 실제 차급 치수로 축별로 늘리고
+# 바퀴는 찌그러지지 않게 같은 배율로 키워 늘어난 차축 위치에 다시 놓음 → 정답 박스·차급 분포는 절차 차량과 같고 형상만 다양해짐.
+# 무게(weight)는 같은 그룹(LIGHT/HEAVY) 안 비율. ext_weight 로 전체 비중 조절.
+_K = 'kenney/'
+EXT_LIGHT = [
+    Model('k_sedan', '세단 (Kenney)', 'car', 'ext', 4.85, 1.85, 1.45, 0.06, 0.32, src=_K + 'sedan.glb', note='Kenney sedan'),
+    Model('k_sedan_sports', '쿠페형 세단 (Kenney)', 'car', 'ext', 4.75, 1.86, 1.40, 0.03, 0.32, src=_K + 'sedan-sports.glb'),
+    Model('k_hatch', '해치백 (Kenney)', 'car', 'ext', 4.30, 1.80, 1.45, 0.04, 0.31, src=_K + 'hatchback-sports.glb'),
+    Model('k_suv', 'SUV (Kenney)', 'car', 'ext', 4.70, 1.88, 1.72, 0.05, 0.35, src=_K + 'suv.glb'),
+    Model('k_suv_lux', '대형 SUV (Kenney)', 'car', 'ext', 4.95, 1.97, 1.78, 0.04, 0.37, src=_K + 'suv-luxury.glb'),
+    Model('k_van', '승합 밴 (Kenney)', 'car', 'ext', 5.20, 1.99, 1.98, 0.03, 0.34, src=_K + 'van.glb'),
+    Model('k_taxi', '택시 (Kenney)', 'car', 'ext', 4.90, 1.86, 1.55, 0.02, 0.32, src=_K + 'taxi.glb'),
+    Model('k_police', '경찰차 (Kenney)', 'car', 'ext', 4.90, 1.86, 1.60, 0.01, 0.32, src=_K + 'police.glb'),
+    Model('k_ambulance', '구급차 (Kenney)', 'car', 'ext', 5.90, 2.03, 2.60, 0.01, 0.36, src=_K + 'ambulance.glb'),
+    Model('k_pickup', '픽업 (Kenney)', 'car', 'ext', 5.30, 1.90, 1.85, 0.02, 0.36, src=_K + 'truck.glb'),
+    Model('k_flat_small', '소형 평판 트럭 (Kenney)', 'truck', 'ext', 5.20, 1.80, 2.00, 0.02, 0.33, src=_K + 'truck-flat.glb'),
+]
+EXT_HEAVY = [
+    Model('k_delivery', '탑차 (Kenney)', 'truck', 'ext', 7.00, 2.30, 3.10, 0.08, 0.45, src=_K + 'delivery.glb'),
+    Model('k_delivery_flat', '평판 트럭 (Kenney)', 'truck', 'ext', 7.50, 2.40, 2.70, 0.06, 0.45, src=_K + 'delivery-flat.glb'),
+    Model('k_garbage', '청소차 (Kenney)', 'truck', 'ext', 8.20, 2.49, 3.40, 0.03, 0.50, src=_K + 'garbage-truck.glb'),
+    Model('k_firetruck', '소방차 (Kenney)', 'truck', 'ext', 9.50, 2.49, 3.30, 0.02, 0.52, src=_K + 'firetruck.glb'),
+]
+# Quaternius (Lowpoly Cars · Public Transport, CC0, assets/vehicles/quaternius) — 같은 방식으로 실제 치수에 맞춤
+_Q = 'quaternius/'
+EXT_LIGHT += [
+    Model('q_basic', '세단 (Quaternius)', 'car', 'ext', 4.70, 1.83, 1.45, 0.04, 0.31, src=_Q + 'BasicCar.obj'),
+    Model('q_simple_high', '해치백 (Quaternius)', 'car', 'ext', 4.40, 1.80, 1.60, 0.03, 0.32, src=_Q + 'SimpleCarHigh.obj'),
+    Model('q_simple_short', '경차 (Quaternius)', 'car', 'ext', 3.60, 1.60, 1.50, 0.03, 0.29, src=_Q + 'SimpleCarShort.obj'),
+    Model('q_taxi', '택시 (Quaternius)', 'car', 'ext', 4.90, 1.86, 1.55, 0.02, 0.32, src=_Q + 'Taxi.obj'),
+    Model('q_cop', '경찰차 (Quaternius)', 'car', 'ext', 4.90, 1.86, 1.60, 0.01, 0.32, src=_Q + 'CopCar.obj'),
+    Model('q_race', '스포츠카 (Quaternius)', 'car', 'ext', 4.60, 1.95, 1.20, 0.005, 0.33, src=_Q + 'RaceCar.obj'),
+    Model('q_ambulance', '구급차 (Quaternius)', 'car', 'ext', 5.90, 2.03, 2.60, 0.01, 0.36, src=_Q + 'Ambulance.obj'),
+]
+EXT_HEAVY += [
+    Model('q_bus', '버스 (Quaternius)', 'bus', 'ext', 11.50, 2.49, 3.20, 0.08, 0.52, src=_Q + 'Bus.obj'),
+    Model('q_schoolbus', '통학버스 (Quaternius)', 'bus', 'ext', 9.00, 2.40, 3.00, 0.03, 0.50, src=_Q + 'SchoolBus.obj'),
+]
+LIGHT += EXT_LIGHT
+HEAVY += EXT_HEAVY
 
 MODELS = {m.name: m for m in LIGHT + HEAVY}
 
@@ -485,6 +527,8 @@ def build(name, var=0):
         tail = None
     elif m.body in TRUCK_BODIES:
         head, tail = _truck(m, mb, var)
+    elif m.body == 'ext':
+        head, tail = _ext(m, mb)
     else:
         head, tail = _car(m, mb, var)
     _CACHE[key] = (mb.out(), {'head': head, 'tail': tail})
@@ -584,9 +628,197 @@ def head_z(name):
     return 0.5 * (z0 + z1)
 
 
+# ------------------------------------------------------------------ 외부 모델 (Kenney 팔레트 텍스처 8x4 칸)
+
+ASSET_DIR = __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.dirname(__import__('os').path.abspath(__file__))),
+                                       'assets', 'vehicles')
+_K_TIRE, _K_TRIM, _K_RIM, _K_GLASS, _K_LAMP_Y, _K_LAMP_R = 22, 23, 25, 30, 31, (32, 33)   # 칸 = 행*10 + 열 (glTF v 는 위가 0)
+_EXT_INFO = {}
+
+
+def _src_kenney(m):
+    """Kenney glb → (차체 [(v, f, 태그(면), 등화(면))], 바퀴 [(v, f, 타이어 여부(면))]). 축: glTF (x 왼쪽, y 위, z 전방) → (전방, 왼쪽, 위)"""
+    from . import glb_load
+    g = glb_load.load(__import__('os').path.join(ASSET_DIR, m.src))
+    conv = lambda v: np.c_[v[:, 2], v[:, 0], v[:, 1]]  # noqa: E731
+    prims = []
+    for p in g['prims']:
+        uvc = p['uv'][p['f']].mean(1) if p['uv'] is not None else np.zeros((len(p['f']), 2))
+        cell = (uvc[:, 1] * 4).astype(int).clip(0, 3) * 10 + (uvc[:, 0] * 8).astype(int).clip(0, 7)
+        prims.append((p['node'].lower(), conv(p['v']), p['f'], cell))
+    spare = lambda n: n.startswith('wheel') and not any(k in n for k in ('left', 'right'))  # noqa: E731  스페어타이어
+    allc = np.concatenate([q[3] for q in prims if not q[0].startswith('wheel')])
+    red_paint = np.isin(allc, _K_LAMP_R).sum() > 40                       # 빨간 차(소방차): 빨간 칸이 등화가 아니라 차체색
+    lamp_cells = (_K_LAMP_Y,) + (() if red_paint else _K_LAMP_R)
+    body, wheels = [], []
+    for name, v, f, cell in prims:
+        if name.startswith('wheel') and not spare(name):
+            wheels.append((v, f, cell == _K_TIRE))
+            continue
+        tag = np.full(len(f), 'body', object)                              # 색 칸 = 차체 도색 (투톤은 한 색으로)
+        tag[np.isin(cell, (_K_TIRE, _K_TRIM, _K_RIM)) | np.isin(cell, lamp_cells)] = 'trim'   # 등화 자리는 검은 몸체 (빛은 lamps())
+        tag[cell == _K_GLASS] = 'glass'
+        if spare(name):
+            tag[:] = 'tire'
+        lamp = np.full(len(f), None, object)
+        lamp[cell == _K_LAMP_Y] = 'head'
+        if not red_paint:
+            lamp[np.isin(cell, _K_LAMP_R)] = 'tail'
+        body.append((v, f, tag, lamp))
+    return body, wheels
+
+
+_Q_TEX = {'BasicCar': 'CarTexture', 'SimpleCarHigh': 'CarTexture', 'SimpleCarShort': 'CarTexture', 'Taxi': 'TaxiTexture',
+          'CopCar': 'CopTexture', 'RaceCar': 'RaceCarTexture'}
+_Q_MAT = {'windows': 'glass', 'lights': 'lamp', 'bumper': 'trim', 'bottom': 'trim', 'details': 'trim', 'grey': 'trim'}
+
+
+def _src_quaternius(m):
+    """Quaternius OBJ → 같은 형식. 위 = y, 길이 축 = x/z 중 긴 쪽, 앞 = 앞바퀴(이름) 쪽 (모호하면 노란 전조등 쪽).
+    부위: 재질 이름 (대중교통 팩) 또는 팔레트 텍스처 색 (승용 팩: 하늘색 유리, 짙은 회색 몰딩, 흰·노랑 전조등, 빨강 후미등, 나머지 최다 색 차체).
+    바퀴 오브젝트 하나에 바퀴 둘(차축) → 좌우로 나눔."""
+    import os
+    from . import obj_load
+    path = os.path.join(ASSET_DIR, m.src)
+    g = obj_load.load(path)
+    base = os.path.splitext(os.path.basename(path))[0]
+    tex = None
+    if base in _Q_TEX:
+        import cv2
+        tex = cv2.imread(os.path.join(os.path.dirname(path), _Q_TEX[base] + '.png'))[..., ::-1] / 255.0
+    V = np.concatenate([p['v'] for p in g])
+    ext = V.max(0) - V.min(0)
+    lx = 0 if ext[0] > ext[2] else 2                                       # 길이 축
+    wx = 2 if lx == 0 else 0
+
+    def face_col(p):
+        if tex is None or p['uv'] is None:
+            return None
+        uv = p['uv'][p['f']].mean(1)
+        h, w = tex.shape[:2]
+        return tex[np.clip(((1 - uv[:, 1]) * h).astype(int), 0, h - 1), np.clip((uv[:, 0] * w).astype(int), 0, w - 1)]
+
+    def classify(col):
+        r, g_, b = col[:, 0], col[:, 1], col[:, 2]
+        k = np.full(len(col), 'body', object)
+        k[(b > 0.75) & (g_ > 0.75) & (r < 0.55)] = 'glass'
+        k[(col.max(1) < 0.55) & (col.max(1) - col.min(1) < 0.2)] = 'trim'
+        k[(r > 0.85) & (g_ > 0.8) & (b < 0.45)] = 'lamp_y'
+        k[(r > 0.8) & (g_ < 0.35) & (b < 0.35)] = 'lamp_r'
+        k[col.min(1) > 0.92] = 'lamp_w'
+        return k
+
+    parts = []
+    for p in g:
+        name = p['object'].lower()
+        wheel = 'wheel' in name
+        if wheel:
+            k = np.full(len(p['f']), 'tire', object)
+        elif tex is not None:
+            k = classify(face_col(p))
+            for c_ in ('lamp_y', 'lamp_r', 'lamp_w'):                      # 차체 무늬가 노랑·빨강·흰색인 차(스포츠카): 넓으면 등화가 아니라 차체색
+                if (k == c_).mean() > 0.15:
+                    k[k == c_] = 'body'
+        else:
+            k = np.full(len(p['f']), _Q_MAT.get(p['material'].lower(), 'body'), object)
+        parts.append((name, p['v'], p['f'], k, wheel))
+    # 앞 방향
+    fw = [q for q in parts if q[4] and 'front' in q[0]]
+    bw = [q for q in parts if q[4] and ('back' in q[0] or 'rear' in q[0])]
+    cen = (V.max(0) + V.min(0)) / 2
+    if fw and bw:
+        sgn = np.sign(np.concatenate([q[1] for q in fw])[:, lx].mean() - np.concatenate([q[1] for q in bw])[:, lx].mean())
+    else:
+        ly = [q[1][q[2][q[3] == 'lamp_y']].reshape(-1, 3) for q in parts if not q[4]]
+        ly = np.concatenate(ly) if ly else np.zeros((0, 3))
+        sgn = np.sign(ly[:, lx].mean() - cen[lx]) if len(ly) else 1.0
+    sgn = sgn or 1.0
+    fwd = np.zeros(3)
+    fwd[lx] = sgn
+    up = np.array([0.0, 1.0, 0.0])
+    left = np.cross(up, fwd)
+    M = np.stack([fwd, left, up])                                          # 원래 축 → (전방, 왼쪽, 위)
+    body, wheels = [], []
+    for name, v, f, k, wheel in parts:
+        lv = (v - cen) @ M.T
+        if wheel:                                                          # 차축 하나 = 바퀴 둘 → 좌우로
+            fc = lv[f].mean(1)
+            for side_ in (fc[:, 1] > 0, fc[:, 1] <= 0):
+                if side_.any():
+                    wheels.append((lv, f[side_], np.ones(side_.sum(), bool)))
+            continue
+        tag = np.where(np.isin(k, ('lamp', 'lamp_y', 'lamp_r', 'lamp_w')), 'trim', k)
+        lamp = np.full(len(f), None, object)
+        fc = lv[f].mean(1)
+        is_l = np.isin(k, ('lamp', 'lamp_y', 'lamp_w'))
+        lamp[is_l & (fc[:, 0] > 0)] = 'head'
+        lamp[(is_l & (fc[:, 0] <= 0)) | (k == 'lamp_r')] = 'tail'
+        body.append((lv, f, tag, lamp))
+    return body, wheels
+
+
+def _ext(m, mb):
+    """외부 모델 (Kenney glb | Quaternius obj) → 부품 태그 (body glass tire rim trim) + 등화 상자 규격.
+    차체는 실제 차급 치수로 축별로 늘리고, 바퀴는 같은 배율로 키워 늘어난 차축 위치에 다시 놓음."""
+    body, wheels = (_src_quaternius if m.src.endswith('.obj') else _src_kenney)(m)
+    allv = [v[np.unique(f)] for v, f, *_ in body] + [v[np.unique(f)] for v, f, _ in wheels]
+    A = np.concatenate(allv)
+    lo, hi = A.min(0), A.max(0)
+    ctr = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    sc = np.array([m.L, m.W, m.H]) / np.maximum(hi - lo, 1e-6)        # 축별 배율 (차체)
+
+    def add(tag, v, f):
+        if len(f) == 0:
+            return
+        lst = mb.parts.setdefault(tag, [[], [], 0])
+        used, inv = np.unique(f.ravel(), return_inverse=True)
+        lst[0].append(v[used])
+        lst[1].append(inv.reshape(-1, 3) + lst[2])
+        lst[2] += len(used)
+
+    lamp_faces = {'head': [], 'tail': []}
+    for v, f, tag, lamp in body:
+        vv = (v - ctr) * sc
+        for t in ('body', 'glass', 'trim', 'tire'):
+            add(t, vv, f[tag == t])
+        for kk in lamp_faces:
+            lamp_faces[kk].append(vv[f[lamp == kk]].reshape(-1, 3))
+    axles = []
+    for v, f, tire in wheels:                                              # 바퀴: 같은 배율로, 늘어난 차축 위치에
+        u = np.unique(f)
+        w_ = v[u]
+        c0 = (w_.min(0) + w_.max(0)) / 2
+        r0 = (w_.max(0)[2] - w_.min(0)[2]) / 2
+        k = m.wheel_r / max(r0, 1e-6)
+        cx, cy = (c0[0] - ctr[0]) * sc[0], (c0[1] - ctr[1]) * sc[1]
+        cy = np.sign(cy) * min(abs(cy), m.W / 2 - 0.5 * k * (w_.max(0)[1] - w_.min(0)[1]))   # 차폭 안으로
+        vv = (v - c0) * k + [cx, cy, m.wheel_r]
+        add('tire', vv, f[tire])
+        add('rim', vv, f[~tire])
+        axles.append(cx)
+
+    def spec(P, front):
+        P = np.concatenate(P) if P else np.zeros((0, 3))
+        P = P[(P[:, 0] > m.L / 2 - 0.6) if front else (P[:, 0] < -m.L / 2 + 0.6)]
+        P = P[P[:, 2] < max(1.3, 0.45 * m.H)] if len(P) else P            # 지붕 경광등 등은 빼고 차체 높이의 등화만
+        P = P[P[:, 1] > 0] if len(P) else P
+        if len(P) < 3:
+            return None
+        return (float(P[:, 2].min()), float(P[:, 2].max()), float(P[:, 1].mean()), float(max(np.ptp(P[:, 1]), 0.12)))
+    head = spec(lamp_faces['head'], True) or (0.62, 0.78, m.W / 2 - 0.25, 0.30)
+    tail = spec(lamp_faces['tail'], False) or (0.80, 0.95, m.W / 2 - 0.22, 0.25)
+    ax = sorted(set(round(a, 2) for a in axles))
+    _EXT_INFO[m.name] = {'axles': ax}
+    return head, tail
+
+
 def wheelbase(name):
     """앞 차축 ~ 뒤 차축(묶음 중심) 거리 [m] — 차선 변경 기구학(자전거 모델)용"""
     m = MODELS[name]
+    if m.body == 'ext':
+        build(name)
+        ax = _EXT_INFO.get(name, {}).get('axles') or [m.L / 2 - m.fo, -m.L / 2 + m.ro]
+        return float(max(ax) - min(ax))
     if m.axles:
         front = [a for a, d in zip(m.axles, m.dual or (False,) * len(m.axles)) if not d] or [m.axles[0]]
         rear = [a for a, d in zip(m.axles, m.dual or (False,) * len(m.axles)) if d] or [m.axles[-1]]

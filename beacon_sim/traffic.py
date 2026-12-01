@@ -48,6 +48,7 @@ class ScenarioParams:
     accident_type: str = 'basic'  # basic(차로 1대 + 옆 차로·길어깨) | chain(연쇄 추돌) | truck(대형차가 차로를 비스듬히 막음) | random
     pedestrians: int = 0          # 사고 운전자(보행자) 수 0~4, -1 = 랜덤(0~2)
     p_ped_in_lane: float = 0.3    # 보행자가 길어깨가 아니라 차로 위(사고 차 옆)에 서 있을 확률
+    props: int = -1               # 사고 현장 소품 (라바콘·이동식 방호벽·경고등): 1 = 놓음, 0 = 없음, -1 = 랜덤 (60 %)
     start_gap: float = 6.0        # 비콘 배치 위치: 사고 차량 후미에서 상류로 [m]
     tower_auto: bool = True        # 접이식 센서타워: tower_deploy_at 에 자동으로 펴기 (끄면 버튼·U 키·/beacon/deploy 로만)
     tower_deploy_at: float = 0.0   # 자동 펴기 시작 시각 [s]
@@ -115,6 +116,16 @@ class VehicleSpec:
     @property
     def heavy(self):
         return self.kind in ('truck', 'bus') and self.length > 6.5
+
+
+PROP_KINDS = ('cone', 'barrier_prop', 'warn_light')      # 사고 현장 소품 (Kenney City Kit Roads, CC0): 차량 아님 → 정답 객체·사고 차량 수에서 뺌
+_PROP_SIZE = {'cone': (0.40, 0.40, 0.70), 'barrier_prop': (1.80, 0.55, 1.00), 'warn_light': (0.45, 0.45, 1.10)}   # 실치수 [m]
+_PROP_COL = {'cone': (0.95, 0.33, 0.04), 'barrier_prop': (0.95, 0.40, 0.05), 'warn_light': (0.12, 0.12, 0.13)}
+
+
+def _prop_spec(kind):
+    L, W, H = _PROP_SIZE[kind]
+    return VehicleSpec(kind, L, W, H, _PROP_COL[kind])
 
 
 PED_COLORS = [(0.15, 0.15, 0.18), (0.25, 0.28, 0.40), (0.55, 0.52, 0.48), (0.65, 0.15, 0.12), (0.85, 0.85, 0.82)]
@@ -202,6 +213,7 @@ class Scenario:
         else:
             self._place_basic(m, sp, rng, s_acc, side, lanes)
         self._place_pedestrians(m, sp, s_acc, side, lanes)
+        self._place_props(m, sp, s_acc, side, lanes)
         first = self.accident[0][0]
         self.beacon_s0 = s_acc - self.dir * (first.length / 2 + sp.start_gap)
         self.beacon_s0 = float(np.clip(self.beacon_s0, 0, L))
@@ -291,6 +303,56 @@ class Scenario:
             yaw = float(rng.uniform(-np.pi, np.pi))
             self.accident.append((spec, float(s), float(t), yaw))
 
+    def _place_props(self, m, sp, s_acc, side, lanes):
+        """사고 현장 소품 (라바콘·이동식 방호벽·경고등): 막힌 차로 위 사고 차의 후미 바로 뒤에만, 후미 선과 나란히 정렬.
+          - 라바콘: 후미 뒤 0.8~2.0 m, 후미 선과 나란한 한 줄 2~4 개 (간격 0.8~1.0 m, 사고 차가 비스듬하면 그 각도로)
+          - 방호벽·경고등: 콘 줄 바로 뒤(0.9 m) 같은 방향으로 붙여서 (있을 때만)
+          - 사고 차 앞쪽·열린 차로에는 두지 않음, 막힌 차로 폭(차선 0.3 m 안쪽) 밖은 뺌. 비콘이 경고 역할 → 상류 테이퍼 없음
+          난수는 따로 (기존 재현성 유지)"""
+        rng = np.random.default_rng(sp.seed * 7027 + 13)
+        on = sp.props > 0 or (sp.props < 0 and rng.random() < 0.6)
+        if not on:
+            return
+        lw = m.params.lane_width
+        veh = [a for a in self.accident if a[0].kind not in ('pedestrian',) + PROP_KINDS]
+        centers = [m.lane_center_t(k, side) for k in range(lanes)]
+        blocked = {self.lane}
+        for spec, s_, t_, yaw in veh:
+            hw = abs(np.sin(yaw)) * spec.length / 2 + abs(np.cos(yaw)) * spec.width / 2
+            blocked |= {k for k, c in enumerate(centers) if abs(t_ - c) < lw / 2 + hw - 0.3}
+        if len(blocked) >= lanes:
+            return
+        lo_t = min(centers[k] for k in blocked) - lw / 2 + 0.3
+        hi_t = max(centers[k] for k in blocked) + lw / 2 - 0.3
+        in_lane = [a for a in veh if lo_t - 0.5 < a[2] < hi_t + 0.5]
+        out = []
+        for spec, s_, t_, yaw in in_lane:
+            # 진행 좌표 (u = dir·s, 상류가 작음). 차 로컬: 전방 x 는 진행 방향, 각도 yaw (진행 방향 기준, 왼쪽 +)
+            c, sn = np.cos(yaw), np.sin(yaw)
+            fwd = np.array([c, sn * side * -1.0])                      # (du, dt) 차 앞 방향 (t 부호: 진행 방향 기준 왼쪽 = -side)
+            lat = np.array([-fwd[1], fwd[0]])                          # 차 옆 방향
+            u0, t0 = self.dir * s_, t_
+            back = spec.length / 2 + float(rng.uniform(0.8, 2.0))
+            n = int(rng.integers(2, 5))
+            gap = float(rng.uniform(0.8, 1.0))
+            off0 = -(n - 1) / 2 * gap + float(rng.uniform(-0.3, 0.3))
+            row = []
+            for k in range(n):
+                du, dt = -back * fwd + (off0 + k * gap) * lat
+                u, t = u0 + du, t0 + dt
+                if lo_t + 0.2 <= t <= hi_t - 0.2:
+                    row.append((u, t))
+            for u, t in row:
+                out.append((_prop_spec('cone'), float(self.dir * u), float(t), float(rng.uniform(-np.pi, np.pi))))
+            extra = [k for k, p in (('barrier_prop', 0.35), ('warn_light', 0.5)) if rng.random() < p]
+            for j_, kind in enumerate(extra):                          # 콘 줄 바로 뒤, 같은 방향
+                du, dt = -(back + 0.9) * fwd + (float(rng.uniform(-0.6, 0.6)) + j_ * 1.2 - 0.6 * (len(extra) - 1)) * lat
+                u, t = u0 + du, t0 + dt
+                hw = max(_PROP_SIZE[kind][:2]) / 2
+                if lo_t + hw <= t <= hi_t - hw:
+                    out.append((_prop_spec(kind), float(self.dir * u), float(t), float(yaw + (np.pi / 2 if kind == 'barrier_prop' else 0.0))))
+        self.accident += out
+
     def _where(self, m, where, rng, need_up, need_dn):
         """accident_where → 사고 위치 s (조건을 만족하는 후보가 없으면 None → 랜덤)."""
         L = m.length
@@ -331,9 +393,11 @@ class Scenario:
 
     def summary(self):
         n_ped = sum(1 for a in self.accident if a[0].kind == 'pedestrian')
+        n_prop = sum(1 for a in self.accident if a[0].kind in PROP_KINDS)
         return {'side': '하행' if self.side < 0 else '상행', 'lane': self.lane + 1,
                 'accident_s': round(self.accident_s, 1), 'beacon_start_s': round(self.beacon_s0, 1),
-                'accident_type': self.accident_type, 'accident_vehicles': len(self.accident) - n_ped, 'pedestrians': n_ped}
+                'accident_type': self.accident_type, 'accident_vehicles': len(self.accident) - n_ped - n_prop, 'pedestrians': n_ped,
+                'props': n_prop}
 
 
 class TrafficSim:
@@ -370,6 +434,7 @@ class TrafficSim:
         self.m, self.scn, self.tp = m, scn, tp
         self.rng = np.random.default_rng(seed * 6007 + 11)
         self.specs = slot_specs(tp, seed)
+        self.prop_hits = set()                       # (차량, 소품 위치) — 라바콘·공사 장비 접촉은 추돌과 따로 한 번씩 셈
         self.n_auto = tp.max_vehicles               # 무작위 교통이 쓰는 슬롯 수 (나머지는 수동 스폰 전용)
         N = len(self.specs)
         self.N = N
@@ -653,7 +718,8 @@ class TrafficSim:
         for spec, s, t, yaw in self.scn.accident:
             hl = abs(np.cos(yaw)) * spec.length / 2 + abs(np.sin(yaw)) * spec.width / 2
             hw = abs(np.sin(yaw)) * spec.length / 2 + abs(np.cos(yaw)) * spec.width / 2
-            obs.append((self.scn.side, self.scn.dir * s, hl, t, hw, 'pedestrian' if spec.kind == 'pedestrian' else 'accident'))
+            obs.append((self.scn.side, self.scn.dir * s, hl, t, hw, 'pedestrian' if spec.kind == 'pedestrian' else
+                        'prop' if spec.kind in PROP_KINDS else 'accident'))
         for i in np.nonzero(self.active & self.crashed)[0]:
             obs.append((int(self.side[i]), self.u[i], self.len[i] / 2, self._lane_t(self.side[i], self.lane[i]),
                         self.wid[i] / 2, 'vehicle'))
@@ -831,8 +897,17 @@ class TrafficSim:
                 if os_ != side or (kind == 'vehicle' and abs(ou - self.u[i]) < 1e-6):
                     continue
                 if front >= ou - ohl and rear <= ou + ohl and abs(ti - ot) < ohw + self.wid[i] / 2:
+                    if kind == 'prop':                 # 라바콘·공사 장비: 추돌과 따로 셈, 차는 멈추지 않고 지나감 (같은 소품은 한 번만)
+                        key = (int(i), round(float(ou), 1), round(float(ot), 1))
+                        if key not in self.prop_hits:
+                            self.prop_hits.add(key)
+                            self.counts['prop_hit'] = self.counts.get('prop_hit', 0) + 1
+                            self.events.append((self.t, 'prop_hit', int(i),
+                                                f'라바콘·공사 장비 접촉 (차량 {self.v[i] * 3.6:.0f} km/h, {BEHAVIORS[self.beh[i]]})'))
+                        continue
                     self.crashed[i] = True
-                    what = {'beacon': '비콘', 'accident': '사고 차량', 'pedestrian': '보행자(사고 운전자)'}.get(kind, '정지 차량')
+                    what = {'beacon': '비콘', 'accident': '사고 차량', 'pedestrian': '보행자(사고 운전자)',
+                            'prop': '라바콘·공사 장비'}.get(kind, '정지 차량')
                     extra = f', 비콘 {self.beacon_vu:+.1f} m/s(+: 사고 쪽 후진)' if kind == 'beacon' else ''
                     self.events.append((self.t, 'crash', int(i),
                                         f'{what} 추돌 (차량 {self.v[i] * 3.6:.0f} km/h{extra}, {BEHAVIORS[self.beh[i]]})'))

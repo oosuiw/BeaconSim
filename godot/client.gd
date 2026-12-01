@@ -43,6 +43,7 @@ var pandar_color := 0
 var ui_zoom := 0.0
 var veh_dims: Array = []
 var robot_T := Transform3D()
+var robot_h_prev := INF                      # 직전 비콘 방위 (추적 시점용)
 var drive_t := 0.0
 var cam_next := 0.0
 var cam_busy := false
@@ -128,6 +129,12 @@ func start(a: Dictionary) -> void:
 	neutral_env = _neutral_env()
 	_build_overlays()
 	_build_ui()
+	if args.has("camera-only"):                 # 서버 수집: 메인 3D 화면·UI 는 그리지 않고 센서 카메라만
+		get_viewport().disable_3d = true
+		get_window().min_size = Vector2i(64, 64)
+		for c in get_children():
+			if c is CanvasLayer or c is Control:
+				c.visible = false
 	if args.has("font-medium"):                  # 창이 처음 그려질 때부터 한글·아이콘 폰트 사용
 		_load_fonts({"Medium": args["font-medium"], "Bold": args.get("font-bold", args["font-medium"])},
 			args.get("font-icons", ""))
@@ -474,8 +481,13 @@ func _on_state(m: Dictionary, bin: PackedByteArray) -> void:
 	_update_scc(idx, T, _arr(m, bin, "veh_flags"), _arr(m, bin, "veh_kmh").to_float32_array())
 	_update_gnss(m.get("gnss"))
 	lbl_beacon.position = robot_T.origin + Vector3(0, 1.8, 0)
+	var fwd_now := robot_T.basis.x
+	var h_now := atan2(fwd_now.z, -fwd_now.x)
 	if follow:
 		orbit["target"] = robot_T.origin + Vector3(0, 0.5, 0)
+		if robot_h_prev != INF:                 # 추적 시점: 비콘이 도는 만큼 보는 방향도 같이 돎 (곡선에서 벽 바깥으로 밀려나지 않게)
+			orbit["yaw"] = float(orbit["yaw"]) + wrapf(h_now - robot_h_prev, -PI, PI)
+	robot_h_prev = h_now
 	_update_ui()
 
 # ================================================================== 오버레이

@@ -1,0 +1,1 @@
+Structure textures from Poly Haven (https://polyhaven.com), CC0 1.0. Re-encoded (albedo 2k, normal 1k); guardrail texture rotated 90° (normal map swizzled). Authors in meta.json.

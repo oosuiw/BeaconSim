@@ -149,9 +149,14 @@ class Pandar40P:
         o = self.graph.run(T_world_sensor, lin_vel, ang_vel)
         xyz, d, idx = o[rgl.XYZ_VEC3_F32].astype(np.float64), o[rgl.DISTANCE_F32].astype(np.float64), o[rgl.RAY_IDX_U32]
         eid = o[rgl.ENTITY_ID_I32]
-        inten, keep = lidar_intensity_and_drop(o[rgl.LASER_RETRO_F32], o[rgl.INCIDENT_ANGLE_F32], d,
+        retro, vdrop = o[rgl.LASER_RETRO_F32], None
+        if getattr(self, 'retro_hook', None) is not None:          # 차량 부위·도장색별 반사율 (엔진)
+            retro, vdrop = self.retro_hook(xyz, eid, retro, T_world_sensor)
+        inten, keep = lidar_intensity_and_drop(retro, o[rgl.INCIDENT_ANGLE_F32], d,
                                                self.cfg['range_at_10pct'], self.rng, self.env, eid,
                                                self.cfg.get('intensity_model'))
+        if vdrop is not None:
+            keep &= ~vdrop
         if self.cfg.get('intensity_model') == 'hesai_v1':          # 실기처럼 채널(레이저)마다 밝기 이득이 조금씩 다름
             if not hasattr(self, 'ring_gain'):
                 self.ring_gain = np.exp(self.rng.normal(0, 0.08, self.n_lasers))
@@ -289,8 +294,13 @@ class Tele15:
         self.graph.set_rays(self._rays(), [self.cfg['min_range'], self.cfg['max_range']])
         o = self.graph.run(T_world_sensor, lin_vel, ang_vel)
         xyz, d, idx = o[rgl.XYZ_VEC3_F32].astype(np.float64), o[rgl.DISTANCE_F32].astype(np.float64), o[rgl.RAY_IDX_U32]
-        inten, keep = lidar_intensity_and_drop(o[rgl.LASER_RETRO_F32], o[rgl.INCIDENT_ANGLE_F32], d,
+        retro, vdrop = o[rgl.LASER_RETRO_F32], None
+        if getattr(self, 'retro_hook', None) is not None:
+            retro, vdrop = self.retro_hook(xyz, o[rgl.ENTITY_ID_I32], retro, T_world_sensor)
+        inten, keep = lidar_intensity_and_drop(retro, o[rgl.INCIDENT_ANGLE_F32], d,
                                                self.cfg['range_at_10pct'], self.rng, self.env, o[rgl.ENTITY_ID_I32])
+        if vdrop is not None:
+            keep &= ~vdrop
         dn = d + self.rng.normal(0, self.cfg['range_noise_std'], len(d))
         xyz = xyz * (dn / np.maximum(d, 1e-6))[:, None]
         keep &= dn > self.cfg['min_range']

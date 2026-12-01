@@ -15,6 +15,8 @@ import time
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -25,7 +27,7 @@ def pick(seed):
     s = {
         'map.seed': seed, 'scn.seed': seed, 'env.seed': seed,
         'map.lanes': int(r.integers(1, 7)),
-        'map.lane_width': round(float(r.uniform(3.0, 3.7)) if r.random() > 0.15 else float(r.uniform(2.7, 3.0)), 2),
+        'map.lane_width': round(float(r.uniform(3.0, 3.9)) if r.random() > 0.15 else float(r.uniform(2.7, 3.0)), 2),
         'map.design_speed': int(r.choice([80, 100, 120])),
         'map.curviness': round(float(r.uniform(0, 1)), 2),
         'map.hilliness': round(float(r.uniform(0, 1)), 2),
@@ -51,6 +53,31 @@ def pick(seed):
     return s, f'{tod}_{weather}', speed
 
 
+# 국내 고속도로 곡선 반경 분포 (설계속도 80~120 km/h 본선 최소 250~710 m, 실제 본선은 대부분 그 이상) + 여유로 150~250 m
+CURVE_BINS = [(150, 250, 0.20), (250, 460, 0.35), (460, 710, 0.25), (710, 1500, 0.20)]
+
+
+def pick_curve(seed):
+    """곡선 집중: 시험 코스(직선 → 완화곡선 → 반경 R 원곡선 → 완화곡선 → 직선)를 좌·우 어느 쪽으로 도는지 무작위로,
+    곡선 직전 직선에서 출발. 환경(시간·날씨·노면·도색)은 pick() 과 같게 무작위, 경사·터널 없음."""
+    from beacon_sim.roadgen import test_arc_len, test_clothoid_len
+    s, cond, speed = pick(seed)
+    r = np.random.default_rng(seed * 313 + 11)
+    lo, hi, _ = CURVE_BINS[r.choice(len(CURVE_BINS), p=[b[2] for b in CURVE_BINS])]
+    R = float(np.exp(r.uniform(np.log(lo), np.log(hi))))
+    Lc, La = test_clothoid_len(R), test_arc_len(R)
+    side = str(r.choice(['up', 'down']))
+    lead = float(r.uniform(10, 40))                       # 완화곡선 시작까지 남은 직선 [m]
+    # down: 비콘이 -s 로 달림 → 곡선 끝 너머에서 출발 / up: +s 로 달림 → 곡선 앞에서 출발. 비콘 = 사고 위치 ∓ 약 22 m
+    s_start = 300 + 2 * Lc + La + lead if side == 'down' else 300 - lead
+    lanes = int(r.integers(2, 5))
+    s.update({'map.test_radius': round(R, 1), 'map.tunnels': 0, 'map.hilliness': 0.0, 'map.curviness': 0.0,
+              'map.lanes': lanes, 'map.length': 2500.0, 'scn.side': side, 'scn.lane': int(r.integers(0, lanes)),
+              'scn.start_gap': 20.0, 'scn.accident_s': round(s_start + (22.3 if side == 'down' else -22.3), 1),
+              'map.pavement': str(r.choice(['asphalt', 'concrete', 'mixed'], p=[0.45, 0.35, 0.20]))})
+    return s, f'{cond}_R{int(R)}', speed
+
+
 def busy():
     """사용자가 시뮬레이터 앱을 띄워 두었으면 ROS 토픽이 겹치므로 기다림"""
     out = subprocess.run(['pgrep', '-af', 'BeaconSim.*AppImage|beacon_sim.server'], capture_output=True, text=True).stdout
@@ -64,6 +91,9 @@ def main():
     ap.add_argument('--maps', type=int, default=300)
     ap.add_argument('--n', type=int, default=30)
     ap.add_argument('--max_gb', type=float, default=6.0)
+    ap.add_argument('--curve', action='store_true', help='곡선 집중 수집 (국내 고속도로 반경 분포, 좌·우 곡선)')
+    ap.add_argument('--every', type=float, default=1.0, help='저장 간격 [s, 시뮬레이터 시각]')
+    ap.add_argument('--collector_args', default='', help='collect_lane_drive.py 에 그대로 넘길 인자 (예: "--learner /learner/state --beta 0.3")')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     done_p = os.path.join(a.out, 'done.txt')
@@ -81,7 +111,7 @@ def main():
         while busy():
             print('시뮬레이터 앱이 실행 중 → 60 초 뒤 다시 확인', flush=True)
             time.sleep(60)
-        sets, cond, speed = pick(seed)
+        sets, cond, speed = pick_curve(seed) if a.curve else pick(seed)
         cmd = [os.path.join(ROOT, 'run_godot.sh'), '--mode', 'dev', '--size', '800x450',
                '--shot', os.path.join(a.out, '.shot.png'), '--shot-delay', '400']
         for k, v in sets.items():
@@ -91,8 +121,9 @@ def main():
         try:
             r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'collect_lane_drive.py'), a.out,
                                 '--name', f'{cond}_{seed}', '--cond', cond, '--n', str(a.n), '--speed', str(speed),
-                                '--seed', str(seed), '--timeout', '240'],
-                               capture_output=True, text=True, timeout=300)
+                                '--seed', str(seed), '--timeout', '400' if a.curve else '240',
+                                '--every', str(a.every)] + a.collector_args.split(),
+                               capture_output=True, text=True, timeout=480 if a.curve else 300)
             msg = (r.stdout.strip().splitlines() or [r.stderr.strip()[-300:]])[-1]
         except subprocess.TimeoutExpired:
             msg = '시간 초과'
