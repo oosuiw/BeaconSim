@@ -461,6 +461,8 @@ func _build_roadside(d: Dictionary) -> void:
 				continue
 			inst.transform = xf(a)
 			holder.add_child(inst)
+			if str(e.get("cls", "terrain")) != "terrain":           # 카메라 정답 라벨: 낙하물(accident)·전신주(pole)·방호블록(barrier).
+				add_label_copies(inst, str(e["cls"]))                # 풀·나무는 수가 많아 라벨 패스 비용 때문에 뺌 (예전과 같음)
 		src.free()
 
 ## Terrain3D (MIT GDExtension, godot/addons/terrain_3d): 도로 주변 넓은 지형 (화면 전용).

@@ -64,6 +64,7 @@ class RoadParams:
     patches: float = 0.0             # 보수 패치 밀도 0~1 (사각형 덧씌움: 높이 ±1 cm, 색·라이다 밝기가 주변과 다름)
     structure_texture: str = 'random'  # 콘크리트(방호벽·터널)·가드레일 질감: random(맵 시드로 실사 스캔) | noise(예전)
     road_texture: str = 'random'     # 아스팔트 질감 (카메라): random(맵 시드로 실사 스캔 6종 중) | noise(예전 절차 노이즈) | 텍스처 이름 (assets/textures/road)
+    road_debris: float = -1.0        # 도로 낙하물 개수/km (폐타이어·상자·봉투 등, 갓길 70 %·차로 30 %), -1 = 맵 시드로 0~5
     overpass: str = 'random'         # 육교: random(맵 시드로 0~2 개) | off | 1 | 2
     street_light_layout: str = 'random'   # 조명주: random(맵 시드로 반반) | side(양쪽 길가 외팔) | median(중앙분리대 양팔)
     terrain3d: str = 'on'            # 화면 지형: on(Terrain3D 넓은 지형·경사별 풀/바위 텍스처) | off(도로 띠 지형 메시만). 라이다는 항상 띠 메시

@@ -298,7 +298,7 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
             T2 = T.copy()
             T2[:3, :3] = T2[:3, :3] * k
             xs.append(xform_g(T2, origin))
-        rs.append({'name': name, 'gltf': os.path.abspath(roadside.path(name)), 'xf': xs})
+        rs.append({'name': name, 'gltf': os.path.abspath(roadside.path(name)), 'xf': xs, 'cls': roadside.SPEC[name][0]})
     info['roadside'] = rs
     from . import decals
     dl = []

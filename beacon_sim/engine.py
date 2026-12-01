@@ -120,7 +120,8 @@ class SimEngine:
             mesh = rgl.Mesh(*roadside.mesh(name))
             self._meshes.append(mesh)
             for T in Ts:
-                e = rgl.Entity(mesh, entity_id=entity_id(cls, k), laser_retro=scene.RETRO[cls])
+                # 번호는 9000~9999 (객체 번호가 아님: 사고 차량·NPC 번호와 겹치지 않게, ID_SCALE 을 넘지 않게)
+                e = rgl.Entity(mesh, entity_id=entity_id(cls, 9000 + k % 1000), laser_retro=scene.RETRO[cls])
                 e.set_transform(T)
                 self._ents.append(e)
                 k += 1
@@ -579,6 +580,8 @@ class SimEngine:
                 if cls_name == 'vehicle':
                     sp, v_w, oid = self.traffic.specs[int(inst)], vel[int(inst)], int(inst)
                 else:
+                    if int(inst) >= len(self.accident):         # 도로 낙하물 (roadside, 번호 9000~): 객체 목록 아님
+                        continue
                     sp, v_w, oid = self.accident[int(inst)][0], np.zeros(3), 1000 + int(inst)
                 v_rel = R_sw @ v_w - sensor_lv
                 tracks.append({'id': oid, 'x': float(p['x']), 'y': float(p['y']), 'vx': float(v_rel[0]),

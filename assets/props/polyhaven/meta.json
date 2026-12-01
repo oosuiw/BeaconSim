@@ -170,7 +170,7 @@
   ],
   "source": "https://polyhaven.com/a/island_tree_01",
   "license": "CC0 1.0",
-  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+  "lightened": "tools/lighten_tree.py (\uc904\uae30\u00b7\uac00\uc9c0 \uac04\uc18c\ud654, \uc78e \uc77c\ubd80\ub9cc \ub0a8\uae30\uace0 \ud655\ub300)"
  },
  "island_tree_02": {
   "gltf": "island_tree_02_lite.gltf",
@@ -186,7 +186,7 @@
   ],
   "source": "https://polyhaven.com/a/island_tree_02",
   "license": "CC0 1.0",
-  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+  "lightened": "tools/lighten_tree.py (\uc904\uae30\u00b7\uac00\uc9c0 \uac04\uc18c\ud654, \uc78e \uc77c\ubd80\ub9cc \ub0a8\uae30\uace0 \ud655\ub300)"
  },
  "island_tree_03": {
   "gltf": "island_tree_03_lite.gltf",
@@ -202,7 +202,7 @@
   ],
   "source": "https://polyhaven.com/a/island_tree_03",
   "license": "CC0 1.0",
-  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+  "lightened": "tools/lighten_tree.py (\uc904\uae30\u00b7\uac00\uc9c0 \uac04\uc18c\ud654, \uc78e \uc77c\ubd80\ub9cc \ub0a8\uae30\uace0 \ud655\ub300)"
  },
  "jacaranda_tree": {
   "gltf": "jacaranda_tree_lite.gltf",
@@ -218,7 +218,7 @@
   ],
   "source": "https://polyhaven.com/a/jacaranda_tree",
   "license": "CC0 1.0",
-  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+  "lightened": "tools/lighten_tree.py (\uc904\uae30\u00b7\uac00\uc9c0 \uac04\uc18c\ud654, \uc78e \uc77c\ubd80\ub9cc \ub0a8\uae30\uace0 \ud655\ub300)"
  },
  "fir_tree_01": {
   "gltf": "fir_tree_01_lite.gltf",
@@ -234,7 +234,7 @@
   ],
   "source": "https://polyhaven.com/a/fir_tree_01",
   "license": "CC0 1.0",
-  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+  "lightened": "tools/lighten_tree.py (\uc904\uae30\u00b7\uac00\uc9c0 \uac04\uc18c\ud654, \uc78e \uc77c\ubd80\ub9cc \ub0a8\uae30\uace0 \ud655\ub300)"
  },
  "pine_tree_01": {
   "gltf": "pine_tree_01_lite.gltf",
@@ -250,6 +250,97 @@
   ],
   "source": "https://polyhaven.com/a/pine_tree_01",
   "license": "CC0 1.0",
-  "lightened": "tools/lighten_tree.py (줄기·가지 간소화, 잎 일부만 남기고 확대)"
+  "lightened": "tools/lighten_tree.py (\uc904\uae30\u00b7\uac00\uc9c0 \uac04\uc18c\ud654, \uc78e \uc77c\ubd80\ub9cc \ub0a8\uae30\uace0 \ud655\ub300)"
+ },
+ "old_tyre": {
+  "name": "Old Tyre",
+  "authors": [
+   "MP"
+  ],
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/old_tyre",
+  "dimensions_mm": [
+   600.0000238418579,
+   164.99999910593033,
+   600.0000238418579
+  ]
+ },
+ "rusted_wheel_rim_01": {
+  "name": "Rusted Wheel Rim 01",
+  "authors": [
+   "John Hutcheson"
+  ],
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/rusted_wheel_rim_01",
+  "dimensions_mm": [
+   402.85147726535797,
+   154.13154661655426,
+   395.4814374446869
+  ]
+ },
+ "cardboard_box_01": {
+  "name": "Cardboard Box 01",
+  "authors": [
+   "Rahul Chaudhary"
+  ],
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/cardboard_box_01",
+  "dimensions_mm": [
+   387.02359795570374,
+   515.8704221248627,
+   341.7995423078537
+  ]
+ },
+ "trashbag": {
+  "name": "Trashbag",
+  "authors": [
+   "Benny Weimer"
+  ],
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/trashbag",
+  "dimensions_mm": [
+   528.0700623989105,
+   462.893009185791,
+   574.9993845820427
+  ]
+ },
+ "cement_bag": {
+  "name": "Cement Bag",
+  "authors": [
+   "PierreB3D"
+  ],
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/cement_bag",
+  "dimensions_mm": [
+   462.4738246202469,
+   699.5841264724731,
+   179.9098700284958
+  ]
+ },
+ "plastic_crate_01": {
+  "name": "Plastic Crate 01",
+  "authors": [
+   "PierreB3D"
+  ],
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/plastic_crate_01",
+  "dimensions_mm": [
+   298.00063371658325,
+   408.00413489341736,
+   264.1694247722626
+  ]
+ },
+ "wooden_crate_01": {
+  "name": "Wooden Crate 01",
+  "authors": [
+   "James Ray Cock"
+  ],
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/wooden_crate_01",
+  "dimensions_mm": [
+   825.2729177474976,
+   408.9537411928177,
+   349.6182831004262
+  ]
  }
 }

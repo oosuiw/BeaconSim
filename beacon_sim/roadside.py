@@ -7,7 +7,9 @@
   전신주             한쪽, 15~25 m, 40~60 m 간격, 길이의 약 40 % 구간
   철망 울타리         도로 경계, 8~15 m, 일부 구간 (판 1.9 m + 기둥). 라이다는 기둥만 (철망은 대부분 구멍)
   콘크리트 방호블록    바깥 길어깨 한 줄 3~8 개, 약 2 km 에 한 번 (임시 작업 구간)
-터널 안·갠트리 근처에는 두지 않음.
+  도로 낙하물         폐타이어·녹슨 휠·상자·쓰레기 봉투·시멘트 포대·플라스틱 상자·나무 상자 (road_debris 개/km).
+                     70 % 바깥 갓길, 30 % 차로 위 (차로 위는 납작하고 무른 것만: 상자·봉투·포대·타이어). 라벨 accident (도로 위 장애물)
+터널 안·갠트리 근처에는 두지 않음 (낙하물은 터널 안에도).
 """
 import json
 import os
@@ -20,6 +22,8 @@ PH_DIR = os.path.join(ROOT, 'assets', 'props', 'polyhaven')
 VAR_DIR = os.path.join(PH_DIR, 'variants')
 # variants/ 가 아닌 파일 (원본 그대로 쓰는 풀, tools/lighten_tree.py 로 경량화한 나무)
 PATHS = {'grass_medium': 'grass_medium_02/grass_medium_02_1k.gltf', 'grass_bermuda': 'grass_bermuda_01/grass_bermuda_01_1k.gltf',
+         **{k: f'{k}/{k}_1k.gltf' for k in ('old_tyre', 'rusted_wheel_rim_01', 'cardboard_box_01', 'trashbag', 'cement_bag',
+                                            'plastic_crate_01', 'wooden_crate_01')},
          **{k: f'{k}/{k}_lite.gltf' for k in ('island_tree_01', 'island_tree_02', 'island_tree_03', 'jacaranda_tree',
                                                'fir_tree_01', 'pine_tree_01')}}
 
@@ -35,7 +39,13 @@ SPEC = {
     'grass_medium': ('terrain', 1.0, True), 'grass_bermuda': ('terrain', 1.0, True),
     'island_tree_01': ('terrain', 1.0, True), 'island_tree_02': ('terrain', 1.0, True), 'island_tree_03': ('terrain', 1.2, True),
     'jacaranda_tree': ('terrain', 0.8, True), 'fir_tree_01': ('terrain', 1.0, True), 'pine_tree_01': ('terrain', 1.0, True),
+    'old_tyre': ('accident', 1.1, True), 'rusted_wheel_rim_01': ('accident', 1.0, True), 'cardboard_box_01': ('accident', 1.3, True),
+    'trashbag': ('accident', 1.0, True), 'cement_bag': ('accident', 1.0, True), 'plastic_crate_01': ('accident', 1.4, True),
+    'wooden_crate_01': ('accident', 1.2, True),
 }
+ROAD_DEBRIS = ['old_tyre', 'rusted_wheel_rim_01', 'cardboard_box_01', 'trashbag', 'cement_bag', 'plastic_crate_01', 'wooden_crate_01']
+DEBRIS_IN_LANE = ['old_tyre', 'cardboard_box_01', 'trashbag', 'cement_bag']
+_LIE = {'old_tyre': 0.08, 'rusted_wheel_rim_01': 0.08}      # 서 있는 원본 → 눕힘 (두께 절반만큼 올림)
 GRASS = ['grass_medium', 'grass_bermuda']
 TREES = [('island_tree_01', 0.17), ('island_tree_02', 0.17), ('island_tree_03', 0.16), ('jacaranda_tree', 0.10),
          ('fir_tree_01', 0.20), ('pine_tree_01', 0.20)]
@@ -158,6 +168,33 @@ def place(m):
                 at('fence_post', s, side, d, yaw=0.0)
                 at('fence_panel', s + 0.98, side, d, yaw=0.0)
             s += 1.96
+    # 도로 낙하물 (따로 뽑는 난수: 기존 배치 재현성 유지)
+    rd = float(getattr(p, 'road_debris', -1.0))
+    drng = np.random.default_rng(int(p.seed) * 389 + 7)
+    if rd < 0:
+        rd = float(drng.uniform(0.0, 5.0))
+    if rd > 0:
+        Rx = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)      # 로컬 x 축 -90°: 원본의 얇은 축(로컬 -y) → 위
+        s = float(drng.uniform(20, 300))
+        while s < m.length - 20:
+            s += float(drng.exponential(1000.0 / rd))
+            if not (20 < s < m.length - 20):
+                continue
+            side = int(drng.choice([-1, 1]))
+            if drng.random() < 0.7:
+                name = str(drng.choice(ROAD_DEBRIS))
+                t0 = side * (p.barrier_half + p.inner_shoulder + p.lanes * p.lane_width + 0.4)
+                t = t0 + side * float(drng.uniform(0, max(m.edge_t - abs(t0) - 0.6, 0.1)))
+            else:
+                name = str(drng.choice(DEBRIS_IN_LANE))
+                t = m.lane_center_t(int(drng.integers(p.lanes)), side) + float(drng.uniform(-1.2, 1.2))
+            T = m.pose(s, t)
+            T = _yaw(T, float(drng.uniform(-np.pi, np.pi)))
+            if name in _LIE:
+                T = T.copy()
+                T[:3, :3] = T[:3, :3] @ Rx
+                T[:3, 3] = T[:3, 3] + m.pose(s, t)[:3, 2] * _LIE[name] * SPEC[name][1]   # 노면 법선 방향으로 두께 절반
+            out.append((name, T))
     # 콘크리트 방호블록: 바깥 길어깨 한 줄 (임시 작업 구간)
     sh = getattr(p, 'outer_shoulder', 3.0)
     for side in (-1, 1):
