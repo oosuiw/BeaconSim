@@ -78,11 +78,14 @@ func run(client: Node, dir: String) -> void:
 	await _sleep(0.5)
 	_check("선택 상자 → 값", c.sidebar.vals["scn.accident_where"] == "open")
 	await _shot("2_scenario")
-	# 5) 재생 바 P40 끄기 → 사이드바 보기 탭 체크박스도 같이 바뀜
+	# 5) 재생 바 P40 누르기 → 표시가 뒤집히고 사이드바 보기 탭 체크박스도 같이 바뀜
+	#    (시작 상태는 사용자 저장 설정 godot_ui.json 을 따르므로 켜짐/꺼짐 어느 쪽이든 뒤집힘으로 확인)
+	var vb: BaseButton = c.sidebar.binds["view.pandar"][0]["w"]
+	var p_was: bool = c.show["pandar"]
 	await _click(c.toggles["pandar"])
 	await _sleep(0.3)
-	var vb: BaseButton = c.sidebar.binds["view.pandar"][0]["w"]
-	_check("재생 바 P40 끄기 → 점군 숨김·보기 탭 동기화", not c.show["pandar"] and not vb.button_pressed)
+	_check("재생 바 P40 누르기 → 점군 표시 뒤집힘·보기 탭 동기화",
+		c.show["pandar"] == (not p_was) and vb.button_pressed == (not p_was) and c.toggles["pandar"].button_pressed == (not p_was))
 	# 6) 보기 탭: 범례 끄기, Pandar 색 = 정답 라벨
 	await _click(c.sidebar.tab_btns[4])
 	var lg: BaseButton = c.sidebar.binds["view.legend"][0]["w"]
@@ -94,6 +97,8 @@ func run(client: Node, dir: String) -> void:
 	await _sleep(0.3)
 	_check("Pandar 색 = 정답 라벨", c.pandar_color == 1)
 	await _click(c.toggles["pandar"])
+	await _sleep(0.3)
+	_check("P40 다시 누르기 → 처음 상태로", c.show["pandar"] == p_was and vb.button_pressed == p_was)
 	await _shot("3_view")
 	# 7) 일시정지 (Space), F1 도움말, Esc 닫기
 	await _key(KEY_SPACE)
