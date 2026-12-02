@@ -15,6 +15,12 @@
   meta      JSON 문자열
 사용:
   python tools/gen_lidar_det_dataset.py --out /data/det_sim --workers 8 --gpus 0,1,2,3 --maps 100 --clips 30
+원거리 보강 (기본값 0 = 끔):
+  --far_bias 0.6     클립의 60 % 는 Tele 정면 150~320 m 에 차가 있을 때까지 다시 놓기 (최대 6 번)
+  --struct_p 0.35    맵에 문형표지·육교가 있으면 35 % 는 그것이 정면 150~320 m 에 오게 비콘 배치 (오검출 학습)
+  --tele_cap_p 0.5   맵의 50 % 는 Tele 최대 거리 250 m (드라이버·설정 상한이 있는 경우), 나머지 500 m
+  --reverse_p 0.1    클립의 10 % 는 비콘이 0.3~1.5 m/s 로 뒤로 물러남 (TTC 후퇴)
+  --range10 320,450  Tele 반사율 10 % 최대 거리 범위 (맵마다 무작위, 기본 sim.yaml 값)
 """
 import argparse
 import copy
@@ -34,7 +40,7 @@ OBJ_DTYPE = np.dtype([('id', '<i4'), ('cls', 'u1'), ('slot', '<i4'), ('x', '<f4'
 CLS = {'car': 0, 'truck': 1, 'bus': 2, 'trailer': 3}
 
 
-def rand_cfg(base, rng, seed):
+def rand_cfg(base, rng, seed, args=None):
     cfg = copy.deepcopy(base)
     m = cfg['map']
     m.update(seed=int(seed), length=3000.0, lanes=int(rng.choice([2, 3, 4, 5], p=[0.35, 0.35, 0.2, 0.1])),
@@ -58,6 +64,12 @@ def rand_cfg(base, rng, seed):
     cfg['pandar40p']['range_noise_std'] = float(rng.uniform(0.01, 0.04))
     cfg['pandar40p']['intensity_var'] = float(rng.uniform(0.3, 1.2))
     cfg['ars408']['enabled'] = False
+    if args is not None:
+        if args.range10:
+            lo, hi = (float(v) for v in args.range10.split(','))
+            cfg['tele15']['range_at_10pct'] = float(rng.uniform(lo, hi))
+        if args.tele_cap_p > 0 and rng.random() < args.tele_cap_p:
+            cfg['tele15']['max_range'] = 250.0
     return cfg
 
 
@@ -74,10 +86,11 @@ def rand_robot(base, rng):
     return r
 
 
-def place(e, rng):
+def place(e, rng, s=None, reverse_p=0.0):
     """비콘을 차로·경계·갓길에, 대부분 그 차로 방향으로 다가오는 차를 바라보게 (상류 쪽), 일부는 무작위 방향"""
     m = e.model
-    s = float(rng.uniform(450.0, m.length - 450.0))
+    if s is None:
+        s = float(rng.uniform(450.0, m.length - 450.0))
     side = float(rng.choice([-1, 1]))
     t = side * float(rng.uniform(m.params.barrier_half + 0.4, m.edge_t - 0.4))
     P0, P1 = np.asarray(m.point(s, t), float), np.asarray(m.point(s + 1.0, t), float)
@@ -102,7 +115,26 @@ def place(e, rng):
     e.traffic.beacon_hits.clear()
     e.T_wb, e.s_b, e.t_b = e._ground_pose()
     v = 0.0 if rng.random() < 0.85 else float(rng.uniform(0.3, 1.5))
+    if reverse_p > 0 and rng.random() < reverse_p:
+        v = -float(rng.uniform(0.3, 1.5))                   # TTC 후퇴처럼 뒤로 물러나며 녹화
     e.cmd['key'] = (v, 0.0, 1e12)
+
+
+def ahead(e, pts, lo=150.0, hi=320.0, half_deg=8.0, pad=3.0):
+    """월드 점들 중 비콘 정면 lo~hi m, Tele 시야(±half_deg) 안에 있는 것이 있나"""
+    if not len(pts):
+        return False
+    inv = np.linalg.inv(e.T_wb)
+    P = np.asarray(pts, float) @ inv[:3, :3].T + inv[:3, 3]
+    return bool(np.any((P[:, 0] > lo) & (P[:, 0] < hi) & (np.abs(P[:, 1]) < P[:, 0] * np.tan(np.radians(half_deg)) + pad)))
+
+
+def structures(e):
+    """문형표지·육교 위치 (월드, 도로 가운데 노면)"""
+    from beacon_sim import overpass
+    m = e.model
+    ss = list(m.gantries) + [o['s'] for o in overpass.plan(m)]
+    return [np.r_[np.asarray(m.point(g, 0.0), float)[:2], float(m.surface_z(g, 0.0))] for g in ss], ss
 
 
 def objects(e, T_wb, max_range=430.0):
@@ -166,7 +198,7 @@ def worker(wid, gpu, args):
     n_done, t0 = 0, time.time()
     for mi in range(args.maps):
         seed = args.seed * 100000 + wid * 1000 + mi
-        cfg = rand_cfg(base, rng, seed)
+        cfg = rand_cfg(base, rng, seed, args)
         robot = rand_robot(rob, rng)
         if os.path.exists(os.path.join(out, f'm{seed}_c{args.clips - 1:03d}.npz')):
             continue                                            # 이어하기
@@ -187,9 +219,26 @@ def worker(wid, gpu, args):
         ci, tries = 0, 0
         while ci < args.clips and tries < args.clips * 3:
             tries += 1
-            place(e, rng)
-            for _ in range(int(rng.uniform(0.5, 4.0) / e.DT)):
-                e.step()
+            want_far = args.far_bias > 0 and rng.random() < args.far_bias
+            st_pts, st_s = structures(e) if args.struct_p > 0 else ([], [])
+            want_st = bool(st_s) and rng.random() < args.struct_p
+            for attempt in range(6 if (want_far or want_st) else 1):
+                s_hint = None
+                if want_st:
+                    g = float(rng.choice(st_s))
+                    s_hint = float(np.clip(g + rng.choice([-1, 1]) * rng.uniform(150.0, 320.0), 300.0, e.model.length - 300.0))
+                place(e, rng, s_hint, args.reverse_p)
+                for _ in range(int(rng.uniform(0.5, 4.0) / e.DT)):
+                    e.step()
+                ok = True
+                if want_st and not ahead(e, st_pts):
+                    ok = False
+                if want_far and ok:
+                    O = objects(e, e.T_wb)
+                    W = [(e.T_wb @ np.r_[o['x'], o['y'], o['z'], 1.0])[:3] for o in O]      # base_link → 월드
+                    ok = ahead(e, W)
+                if ok:
+                    break
             e.next_fire['pandar40p'] = e.t
             e.next_fire['tele15'] = e.t + 0.03
             clip, k, pend = {}, 0, {}
@@ -212,6 +261,8 @@ def worker(wid, gpu, args):
             if e.damaged or k < args.frames:
                 continue
             meta = dict(map_seed=seed, lanes=cfg['map']['lanes'], weather=e.env.weather, tod=cfg['environment']['time_of_day'],
+                        tele_max=cfg['tele15']['max_range'], tele_r10=cfg['tele15']['range_at_10pct'],
+                        struct_ahead=bool(st_pts) and ahead(e, st_pts), far_wanted=bool(want_far),
                         s=e.s_b, t=e.t_b, in_tunnel=bool(e.model.in_tunnel(e.s_b)), v=e.cmd['key'][0], frames=args.frames)
             np.savez(os.path.join(out, f'm{seed}_c{ci:03d}.npz'), meta=json.dumps(meta), **clip)
             n_done += args.frames
@@ -233,6 +284,11 @@ def main():
     ap.add_argument('--frames', type=int, default=4, help='클립당 연속 프레임 수 (10 Hz)')
     ap.add_argument('--warmup', type=float, default=60.0)
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--far_bias', type=float, default=0.0)
+    ap.add_argument('--struct_p', type=float, default=0.0)
+    ap.add_argument('--tele_cap_p', type=float, default=0.0)
+    ap.add_argument('--reverse_p', type=float, default=0.0)
+    ap.add_argument('--range10', default='')
     a = ap.parse_args()
     gpus = a.gpus.split(',')
     if a.workers == 1:
