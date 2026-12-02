@@ -142,7 +142,13 @@ func start(a: Dictionary) -> void:
 	_on_resize()
 	tcp.connect_to_host("127.0.0.1", int(args.get("port", "0")))
 	if args.has("selftest"):
-		var t: Node = (preload("res://uxtest.gd") if OS.get_environment("BEACONSIM_UXTEST") != "" else preload("res://selftest.gd")).new()
+		var t: Node
+		if OS.get_environment("BEACONSIM_EXITTEST") != "":
+			t = preload("res://exittest.gd").new()
+		elif OS.get_environment("BEACONSIM_UXTEST") != "":
+			t = preload("res://uxtest.gd").new()
+		else:
+			t = preload("res://selftest.gd").new()
 		add_child(t)
 		t.run(self, args["selftest"])
 

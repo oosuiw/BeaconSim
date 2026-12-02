@@ -668,4 +668,4 @@ class EngineThread(threading.Thread):
 
     def stop(self):
         self.running = False
-        self.join(timeout=2.0)
+        self.join(timeout=5.0)     # 스텝 하나(라이다 여러 대)가 길 수 있다 — 살아 있는 채 RGL 해제·종료하지 않게

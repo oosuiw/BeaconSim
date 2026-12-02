@@ -45,7 +45,9 @@ class RosLink:
                                                         '/ground_truth/camera/arducam/labels'), qs)
 
             self.Image, self.CameraInfo = Image, CameraInfo
-            threading.Thread(target=self._spin, daemon=True).start()
+            self._spin_on = True
+            self._spin_th = threading.Thread(target=self._spin, daemon=True, name='ros_spin')
+            self._spin_th.start()
             self.log('ROS2 연동: 토픽 발행 중, /cmd_vel 수신 대기')
         else:
             from .ros_bridge import SimClock
@@ -55,10 +57,21 @@ class RosLink:
         return self.bridge.on_step
 
     def _spin(self):
+        # rclpy.spin(node) 은 C++ 대기 안에서 끝나지 않는다 → 종료 때 이 스레드가 살아 있으면 Python 마무리 중
+        # GIL 을 다시 잡으려다 pthread_exit 강제 풀기(C++ 프레임 통과) → std::terminate (rc 134). 짧게 돌며 플래그로 끝낸다.
+        from rclpy.executors import SingleThreadedExecutor
+        ex = SingleThreadedExecutor()
+        ex.add_node(self.node)
         try:
-            self.rclpy.spin(self.node)
+            while self._spin_on and self.rclpy.ok():
+                ex.spin_once(timeout_sec=0.05)
         except Exception:             # noqa: BLE001
             pass
+        finally:
+            try:
+                ex.shutdown(timeout_sec=0.5)
+            except Exception:         # noqa: BLE001
+                pass
 
     @staticmethod
     def check_buffers(log):
@@ -114,6 +127,10 @@ class RosLink:
 
     def shutdown(self):
         if self.ok:
+            self._spin_on = False
+            th = getattr(self, '_spin_th', None)
+            if th is not None:
+                th.join(timeout=3.0)
             try:
                 self.node.destroy_node()
                 self.rclpy.shutdown()
