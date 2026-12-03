@@ -18,22 +18,26 @@ FAR_RAMP = (30.0, 350.0)   # 지형 띠 끝에서 언덕이 커지기 시작·�
 
 
 def _noise(x, y, seed, octaves=4, base=1 / 260.0):
-    """값 잡음 fBm (numpy, 0~1 근처)"""
+    """값 잡음 fBm (numpy, 0~1 근처). x (W,) 열 좌표, y (H,) 행 좌표 → (H, W) 격자.
+    격자라 쌍선형 보간이 축별로 나뉨: 값 = Vy · gᵀ · Uxᵀ (행렬곱 세 번)"""
     rng = np.random.default_rng(seed)
-    out = np.zeros_like(x)
+    out = np.zeros((len(y), len(x)))
     amp, f, tot = 1.0, base, 0.0
+
+    def interp(c):
+        i0 = np.floor(c).astype(int)
+        fc = c - i0
+        fc = fc * fc * (3 - 2 * fc)
+        U = np.zeros((len(c), 64))
+        r = np.arange(len(c))
+        np.add.at(U, (r, i0 % 64), 1 - fc)
+        np.add.at(U, (r, (i0 + 1) % 64), fc)
+        return U
+
     for _ in range(octaves):
         g = rng.random((64, 64))
         ox, oy = rng.uniform(0, 64, 2)
-        u, v = x * f + ox, y * f + oy
-        i0, j0 = np.floor(u).astype(int), np.floor(v).astype(int)
-        fu, fv = u - i0, v - j0
-        fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
-        a = g[i0 % 64, j0 % 64]
-        b = g[(i0 + 1) % 64, j0 % 64]
-        c = g[i0 % 64, (j0 + 1) % 64]
-        d = g[(i0 + 1) % 64, (j0 + 1) % 64]
-        out += amp * ((a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv)
+        out += amp * (interp(y * f + oy) @ g.T @ interp(x * f + ox).T)
         tot += amp
         amp *= 0.5
         f *= 2.0
@@ -90,7 +94,7 @@ def build(m, origin, out_dir):
     far = np.clip((d[off] - dmax - FAR_RAMP[0]) / (FAR_RAMP[1] - FAR_RAMP[0]), 0, 1)
     far = far * far * (3 - 2 * far)
     seed = int(m.params.seed) * 7919 + 13
-    n = _noise(P[off, 0], P[off, 1], seed)
+    n = _noise(gx + origin[0], -gz + origin[1], seed).ravel()[off]
     hz += far * FAR_AMP * np.clip((n - 0.3) / 0.5, 0, 1) ** 1.3
     h[off] = hz
     h = (h - origin[2]).astype(np.float32).reshape(H, W)

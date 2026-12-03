@@ -34,6 +34,7 @@ class RoadParams:
     design_speed: int = 100          # km/h (80 | 100 | 120)
     grade_max: float = 0.0           # 최대 종단 경사 (0 = 설계속도 기준값: 80 → 4%, 100·120 → 3%). 산악 구간은 5~6%
     tunnels: int = 1                 # 최대 터널 수 (실제 개수는 시드와 공간에 따라)
+    p_tunnel: float = 1.0            # 터널마다 실제로 생길 확률 (맵 시드로 결정, 1 = 자리가 있으면 항상)
     tunnel_len_min: float = 200.0
     tunnel_len_max: float = 700.0
     gantries: int = 2
@@ -416,6 +417,9 @@ def generate(params: RoadParams, ds=1.0) -> RoadModel:
             if all(a > b1 + 300 or a + L < b0 - 300 for b0, b1 in tunnels):
                 tunnels.append((float(a), float(a + L)))
                 break
+    if p.p_tunnel < 1.0 and tunnels:          # 전용 난수: 자리 뽑기(위)와 그 뒤 생성은 p_tunnel 과 무관하게 같음
+        keep = np.random.default_rng(p.seed * 7 + 3).random(len(tunnels)) < p.p_tunnel
+        tunnels = [tn for tn, k in zip(tunnels, keep) if k]
     m.tunnels = [] if test > 0 else sorted(tunnels)
 
     # ---- 갠트리 (터널 밖)
@@ -472,26 +476,32 @@ def _relief_and_surface(m: RoadModel):
     sg = np.arange(0.0, s[-1] + ds_, ds_)
     tg = np.arange(-pv, pv + dt_ / 2, dt_)
     H = np.zeros((len(sg), len(tg)), np.float32)
-    S, T = np.meshgrid(sg, tg, indexing='ij')
     if r > 0:                                      # ISO 8608: Gd(n) = Gd(n0)(n/n0)^-2, 파장 1~60 m, 횡방향 상관 (파 방향 ±25°)
         gd0 = 4e-6 * 32.0 ** float(np.clip(r, 0, 1.5))
         nb = np.geomspace(1 / 60.0, 1.0, 49)
+        A, B = [], []
         for n0, n1 in zip(nb[:-1], nb[1:]):
             n = np.sqrt(n0 * n1)
             amp = np.sqrt(2 * gd0 * (n / 0.1) ** -2 * (n1 - n0))
             for _ in range(2):
                 th = np.radians(rng.normal(0, 25))
                 kx, ky = 2 * np.pi * n * np.cos(th), 2 * np.pi * n * np.sin(th)
-                H += (amp / np.sqrt(2) * np.sin(kx * S + ky * T + rng.uniform(0, 2 * np.pi))).astype(np.float32)
+                a = kx * sg + rng.uniform(0, 2 * np.pi)
+                c = amp / np.sqrt(2)               # sin(a + ky·t) = sin a·cos(ky t) + cos a·sin(ky t) → 행렬곱 한 번
+                A += [c * np.sin(a), c * np.cos(a)]
+                B += [np.cos(ky * tg), np.sin(ky * tg)]
+        H += (np.array(A).T @ np.array(B)).astype(np.float32)
     if rut > 0:                                    # 바퀴 자국: 차로 중심 ±0.9 m, 폭(σ) 0.22 m, 깊이가 길이 방향으로 0.5~1배
         L1 = p.barrier_half + p.inner_shoulder
         mod = 0.75 + 0.25 * np.sin(2 * np.pi * sg / rng.uniform(40, 150) + rng.uniform(0, 6.3))
+        prof = np.zeros(len(tg))
         for side in (-1, 1):
             for k in range(p.lanes):
                 c = side * (L1 + (k + 0.5) * p.lane_width)
                 f = 1.0 if k == p.lanes - 1 else 0.6
                 for w in (-0.9, 0.9):
-                    H -= (rut * f * mod[:, None] * np.exp(-0.5 * ((T - c - w) / 0.22) ** 2)).astype(np.float32)
+                    prof += f * np.exp(-0.5 * ((tg - c - w) / 0.22) ** 2)
+        H -= (rut * mod[:, None] * prof[None, :]).astype(np.float32)
     if pat > 0:                                    # 보수 패치: 길이 1~25 m, 폭 1~차로 폭, 높이 -0.5~+1.2 cm
         n = int(rng.poisson(pat * 4.0 * s[-1] / 100.0))
         out = []
@@ -504,8 +514,10 @@ def _relief_and_surface(m: RoadModel):
             col = float(np.clip(np.exp(rng.normal(-0.1, 0.25)), 0.55, 1.5))
             t0, t1 = tc - w / 2, tc + w / 2
             out.append((s0, min(s0 + Lp, float(s[-1])), t0, t1, dh, gain, col))
-            m_ = (S >= s0) & (S <= s0 + Lp) & (T >= t0) & (T <= t1)
-            H[m_] += dh
+            si = np.flatnonzero((sg >= s0) & (sg <= s0 + Lp))
+            ti = np.flatnonzero((tg >= t0) & (tg <= t1))
+            if len(si) and len(ti):
+                H[si[0]:si[-1] + 1, ti[0]:ti[-1] + 1] += dh
         m.patches = out
     taper = np.clip((pv - np.abs(tg)) / 0.5, 0, 1).astype(np.float32)       # 포장 끝에서 0 (지형과 이어짐)
     H *= taper[None, :]

@@ -15,6 +15,7 @@ import copy
 import json
 import os
 import select
+import shutil
 import signal
 import socket
 import struct
@@ -90,7 +91,7 @@ class Backend(CondMixin):
         self.tparams = _pick(TrafficParams, c.get('traffic', {}))
         self.eparams = _pick(EnvParams, c.get('environment', {}))
         self.gparams = _pick(GnssParams, c.get('gnss', {}))
-        self.rand_map, self.rand_scn = False, True
+        self.rand_map, self.rand_scn = True, True
         self.export_dir = os.path.join(os.path.expanduser('~'), 'BeaconSim_maps')
         self.export_pcd = True
         self.key_speed, self.key_yaw = 1.5, 0.6
@@ -123,6 +124,7 @@ class Backend(CondMixin):
         self.rtf, self.paused = 1.0, False
         self.model = self.parts = self.engine = self.eth = None
         self.pool = ThreadPoolExecutor(max_workers=2)
+        self.terrain_pool = ThreadPoolExecutor(max_workers=1)
         self.build_future = None
         self.world_seq = 0
         self.map_seq = 0
@@ -155,7 +157,7 @@ class Backend(CondMixin):
                 base = self.base_cfg['camera'].get('isp', {}) if key == 'isp' else self.base_cfg.get(ysec[key], {})
                 setattr(self, attr, _pick(cls, {**base, **d[key]}))
         self.isp.p = self.iparams
-        self.rand_map, self.rand_scn = d.get('rand_map', False), d.get('rand_scn', True)
+        self.rand_map, self.rand_scn = d.get('rand_map', True), d.get('rand_scn', True)
         self.export_dir = d.get('export_dir', self.export_dir)
         if d.get('mode') in ('dev', 'test', 'regress'):
             self.mode_sel = d['mode']
@@ -290,6 +292,8 @@ class Backend(CondMixin):
             cfg['gnss'].update(self.gnss_override)
             cfg['gnss_override'] = dict(self.gnss_override)
         cfg['faults'] = copy.deepcopy(self.test.get('faults') or []) if self.mode == 'test' else []
+        if str(cfg['scenario'].get('accident_where', '')).startswith('tunnel'):
+            cfg['map']['p_tunnel'] = 1.0     # 터널 사고: 터널이 꼭 있어야 함
         return cfg
 
     def _clean_scene_cache(self, startup=False):
@@ -313,20 +317,73 @@ class Backend(CondMixin):
                 p = os.path.join(self.scene_dir, d)
                 shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else os.remove(p)
 
+    MAP_CACHE_KEEP = 4                        # 디스크에 남길 정적 장면 수 (맵 하나에 약 150 MB)
+
+    def _static_cache(self, map_cfg):
+        """맵 조건 + 코드·로봇 모델 → 디스크 캐시 경로 (같은 맵이면 다음 실행에서도 glb·지형을 다시 쓰지 않음)."""
+        import hashlib
+        if not hasattr(self, '_src_hash'):
+            h = hashlib.sha1(__version__.encode())
+            src = os.path.dirname(os.path.abspath(__file__))
+            for f in sorted(os.listdir(src)):
+                if f.endswith('.py'):
+                    with open(os.path.join(src, f), 'rb') as fh:
+                        h.update(fh.read())
+            try:
+                from .common import robot_mesh_dir
+                st = os.stat(os.path.join(robot_mesh_dir(), 'robot_parts.npz'))
+                h.update(f'{st.st_size}:{st.st_mtime_ns}'.encode())
+            except OSError:
+                pass
+            self._src_hash = h.hexdigest()
+        key = hashlib.sha1((self._src_hash + json.dumps(map_cfg, sort_keys=True, default=str)).encode()).hexdigest()
+        root = os.path.join(CACHE_DIR, 'maps')
+        os.makedirs(root, exist_ok=True)
+        try:                                  # 오래된 것부터 정리 (지금 것 빼고 MAP_CACHE_KEEP - 1 개 남김)
+            oks = sorted((f for f in os.listdir(root) if f.endswith('.glb.ok') and not f.startswith(key)),
+                         key=lambda f: os.path.getmtime(os.path.join(root, f)), reverse=True)
+            for f in oks[self.MAP_CACHE_KEEP - 1:]:
+                base = os.path.join(root, f[:-3])
+                os.remove(base + '.ok')
+                shutil.rmtree(base + '.t3d', ignore_errors=True)
+                if os.path.exists(base):
+                    os.remove(base)
+            for f in os.listdir(root):        # 쓰다 만 것 (다 썼음 표시 없이 10분 넘음)
+                p = os.path.join(root, f)
+                if f.endswith('.glb') and not os.path.exists(p + '.ok') and time.time() - os.path.getmtime(p) > 600:
+                    os.remove(p)
+                    shutil.rmtree(p + '.t3d', ignore_errors=True)
+        except OSError:
+            pass
+        return os.path.join(root, key + '.glb'), key
+
     def _build_job(self, cfg, map_too, model, parts, map_seq, world_seq):
+        static, sid = self._static_cache(cfg['map'])
+        hit = os.path.exists(static + '.ok')
+        if not hit:                           # 덜 쓴 파일(중간에 꺼짐)은 버리고 새로
+            for p in (static, static + '.t3d'):
+                shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else (os.path.exists(p) and os.remove(p))
         if map_too:                           # 단계 표시: 도로 → 노면·구조물 → 센서·교통 → 장면 내보내기 → 화면
             self.build_stage = (0, 5)
             model = generate(RoadParams(**cfg['map']))
+        tfut = None
+        if not hit and str(getattr(model.params, 'terrain3d', 'on')) != 'off':
+            # 지형 높이맵(약 3 s, 대부분 numpy·KD-tree 라 GIL 을 놓음)을 정적 메시·엔진 생성과 겹쳐서
+            from . import terrain3d
+            origin0 = np.array(model.point(0.0, 0.0), float)
+            tfut = self.terrain_pool.submit(terrain3d.build, model, origin0, static + '.t3d')
+        if map_too:
             self.build_stage = (1, 5)
             parts = scene.build_static(model)
         self.build_stage = (2, 5)
         eng = SimEngine(cfg, self.robot_cfg, model=model, parts=parts, log=self.log)
         self.build_stage = (3, 5)
         # 정적 장면(맵·비콘)은 맵마다 한 번만 쓰고, 같은 맵으로 재시작하면 Godot 도 그대로 재사용한다
-        static = os.path.join(self.scene_dir, f'static_{map_seq}.glb')
         out = os.path.join(self.scene_dir, f'w{world_seq}')
         _, js, origin = export_scene(eng, out, cfg['camera'], self.cam.Wr, self.cam.Hr, self.cam.K[1, 1],
-                                     static_path=static, static_id=f'{os.getpid()}:{map_seq}')
+                                     static_path=static, static_id=sid, terrain_future=tfut)
+        open(static + '.ok', 'w').close()     # 다 썼음 표시 + 최근 사용 시각 (오래된 맵부터 지움)
+        self.log(f'정적 장면 {"캐시 사용" if hit else "새로 만듦"} ({sid[:8]})')
         lane = lanelet_overlay(model) if map_too or self.model is None else None
         return model, parts, eng, cfg, js, origin, lane
 

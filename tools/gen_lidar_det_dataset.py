@@ -43,7 +43,7 @@ CLS = {'car': 0, 'truck': 1, 'bus': 2, 'trailer': 3}
 def rand_cfg(base, rng, seed, args=None):
     cfg = copy.deepcopy(base)
     m = cfg['map']
-    m.update(seed=int(seed), length=3000.0, lanes=int(rng.choice([2, 3, 4, 5], p=[0.35, 0.35, 0.2, 0.1])),
+    m.update(p_tunnel=1.0, seed=int(seed), length=3000.0, lanes=int(rng.choice([2, 3, 4, 5], p=[0.35, 0.35, 0.2, 0.1])),
              design_speed=int(rng.choice([80, 100, 120], p=[0.2, 0.4, 0.4])), tunnels=int(rng.choice([0, 1, 2], p=[0.5, 0.35, 0.15])),
              gantries=int(rng.integers(0, 4)), grade_max=float(rng.uniform(0.02, 0.06)),
              wear=float(rng.uniform(0.0, 0.7)), lane_width=float(rng.uniform(3.2, 3.7)),

@@ -82,6 +82,7 @@ def tabs(be, mode=None, start=False):
             dict(t='choice', k='map.design_speed', label='설계속도', opts=[[80, '80 km/h'], [100, '100 km/h'], [120, '120 km/h']],
                  tip='최소 곡선반경: 80 km/h → 280 m, 100 km/h → 460 m, 120 km/h → 710 m'),
             _i('map.tunnels', '터널 (최대)', 0, 4, slider=True),
+            _f('map.p_tunnel', '터널 확률', 0, 1, tip='터널마다 실제로 생길 확률 (맵 시드로 결정). 터널 사고 시나리오는 항상 생김'),
             _i('map.gantries', '갠트리', 0, 5, slider=True)]),
         _card('차선 상태', 'grip', [
             _f('map.wear', '불량 구간 비율', 0, 1, tip='차선 도색 상태가 나쁜 구간의 비율 (Lanelet 맵에는 선이 그대로 남음)'),

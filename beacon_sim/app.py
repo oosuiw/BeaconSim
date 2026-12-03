@@ -42,6 +42,7 @@ from . import __version__
 from .roadgen import GENERATOR_VERSION, RoadParams, generate
 from .traffic import B_CRASH, ScenarioParams, TrafficParams
 from .app_start import MODE_KO, StartMixin, default_test
+from .modes import SETTINGS_VER
 from .evaluate import subscribe_eval
 from .session import TestSession
 from . import godot_link
@@ -124,7 +125,7 @@ class App(StartMixin):
         st_ = self._load_settings()
         self.params, self.sparams, self.tparams, self.eparams = st_['params'], st_['scenario'], st_['traffic'], st_['env']
         self.export_dir = st_['export_dir']
-        self.rand_map, self.rand_scn = st_.get('rand_map', False), st_.get('rand_scn', True)
+        self.rand_map, self.rand_scn = st_.get('rand_map', True), st_.get('rand_scn', True)
         # 모드: None = 시작 화면, 'dev' | 'test' | 'regress'
         self.mode, self.prev_mode = None, None
         self.mode_sel = st_.get('mode', 'dev') if st_.get('mode') in ('dev', 'test', 'regress') else 'dev'
@@ -272,7 +273,7 @@ class App(StartMixin):
                        'traffic': self.tparams.to_dict(), 'env': self.eparams.to_dict(),
                        'export_dir': self.export_dir, 'rand_map': self.rand_map, 'rand_scn': self.rand_scn,
                        'mode': self.mode_sel, 'test': self.test, 'ui_zoom': self.ui_zoom_user,
-                       'cam_backend': self.cam_backend, 'settings_ver': 2},
+                       'cam_backend': self.cam_backend, 'settings_ver': SETTINGS_VER},
                       f, indent=1)
 
     # ------------------------------------------------------------ 빌드 (맵/시나리오/엔진)
@@ -286,6 +287,8 @@ class App(StartMixin):
             cfg['gnss'].update(self.gnss_override)
             cfg['gnss_override'] = dict(self.gnss_override)
         cfg['faults'] = copy.deepcopy(self.test.get('faults') or []) if self.mode == 'test' else []
+        if str(cfg['scenario'].get('accident_where', '')).startswith('tunnel'):
+            cfg['map']['p_tunnel'] = 1.0     # 터널 사고: 터널이 꼭 있어야 함
         return cfg
 
     def _build_job(self, cfg, map_too, model, parts):

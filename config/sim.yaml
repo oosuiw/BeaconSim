@@ -8,6 +8,7 @@ map:
   lanes: 2
   design_speed: 100
   tunnels: 1
+  p_tunnel: 0.5           # 터널마다 실제로 생길 확률 (맵 시드로 결정). 시나리오 파일·터널 사고는 1 로 고정
   gantries: 2
   wear: 0.3               # 차선 상태 나쁜 구간 비율 (희미함/끊김/희소)
   wear_faded: 1.0

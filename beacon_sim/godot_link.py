@@ -156,9 +156,10 @@ def _gi_mode(eng):
     return 'sdfgi' if np.random.default_rng(seed * 53 + 11).random() < 0.4 else 'ssil'
 
 
-def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=None):
+def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=None, terrain_future=None):
     """엔진의 현재 맵·시나리오 → 정적 장면 glb (맵·비콘) + out_dir/vehicles.glb (차량 원형) + out_dir/scene.json.
     static_path 를 주면 그 파일이 이미 있을 때 다시 쓰지 않는다 (같은 맵으로 재시작 → Godot 도 정적 장면을 재사용).
+    terrain_future: 지형 높이맵(terrain3d.build)을 미리 다른 스레드에서 돌리고 있으면 그 결과를 씀.
     반환: (정적 glb, json 경로, origin)."""
     os.makedirs(out_dir, exist_ok=True)
     m = eng.model
@@ -171,7 +172,8 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
         write_static = not os.path.exists(static_path)
     if write_static:
         import shutil
-        shutil.rmtree(static_path + '.t3d', ignore_errors=True)      # 지형 높이맵 캐시도 새로
+        if terrain_future is None:
+            shutil.rmtree(static_path + '.t3d', ignore_errors=True)      # 지형 높이맵 캐시도 새로
         g = Glb()
         roots = []
         # 정적 장면: (클래스, 색)별 합치기 — 도색 밝기 편차·보수 패치처럼 같은 클래스라도 색이 다른 파트를 살림.
@@ -338,7 +340,8 @@ def export_scene(eng, out_dir, cam_cfg, Wr, Hr, fy, static_path=None, static_id=
     if str(getattr(m.params, 'terrain3d', 'on')) != 'off' and os.path.isdir(os.path.join(GODOT_DIR, 'addons', 'terrain_3d')):
         from . import terrain3d
         try:
-            info['terrain3d'] = terrain3d.build(m, origin, static_path + '.t3d')
+            info['terrain3d'] = terrain_future.result() if terrain_future is not None else \
+                terrain3d.build(m, origin, static_path + '.t3d')
         except Exception as ex:  # noqa: BLE001
             print('Terrain3D 높이맵 실패:', ex)
     ep = getattr(eng, 'env_params', None)

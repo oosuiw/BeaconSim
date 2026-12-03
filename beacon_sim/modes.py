@@ -17,7 +17,7 @@ from .traffic import ScenarioParams, TrafficParams
 
 MODE_KO = {'dev': '개발', 'test': '시험', 'regress': '회귀'}
 GROUP_KO = {'map': '맵', 'scenario': '시나리오', 'traffic': '교통', 'environment': '환경', 'test': '시험'}
-KEY_KO = {'seed': '시드', 'length': '길이', 'lanes': '차로 수', 'design_speed': '설계속도', 'tunnels': '터널',
+KEY_KO = {'seed': '시드', 'length': '길이', 'lanes': '차로 수', 'design_speed': '설계속도', 'tunnels': '터널', 'p_tunnel': '터널 확률',
           'gantries': '갠트리', 'wear': '차선 불량', 'wear_faded': '희미함', 'wear_broken': '끊김', 'wear_sparse': '희소',
           'side': '방향', 'lane': '비콘 차로', 'accident_s': '사고 위치(s)', 'accident_where': '사고 위치',
           'accident_vehicles': '사고 차량', 'accident_type': '사고 유형', 'pedestrians': '보행자',
@@ -37,7 +37,8 @@ WHERE_KO = {'random': '랜덤', 'open': '개활지', 'tunnel_entry': '터널 입
 SIDE_KO = {'random': '랜덤', 'down': '하행', 'up': '상행'}
 
 
-SETTINGS_VER = 4       # app.json 형식: 2 = 센서타워 자동 펴기 기본 켬, 3 = SCC 상용 범위 기본값, 4 = 도로변·도색 편차 기본값
+SETTINGS_VER = 5       # app.json 형식: 2 = 센서타워 자동 펴기 기본 켬, 3 = SCC 상용 범위 기본값, 4 = 도로변·도색 편차 기본값,
+                       #   5 = 맵 시드 랜덤 기본 켬
 
 
 def migrate_settings(d):
@@ -55,6 +56,8 @@ def migrate_settings(d):
     if int(d.get('settings_ver', 0)) < 4 and isinstance(d.get('params'), dict):
         for k in ('outer_rail', 'roadside_clutter', 'gutter_w', 'gutter_med_w', 'curb_h', 'paint_var'):
             d['params'].pop(k, None)                    # 예전 기본값(없음) 대신 sim.yaml 의 도로변·도색 편차
+    if int(d.get('settings_ver', 0)) < 5:
+        d['rand_map'] = True                         # 예전 기본값(꺼짐)이면 매번 같은 맵 (v0.6.x)
     d['settings_ver'] = SETTINGS_VER
     return d
 
@@ -133,6 +136,8 @@ class CondMixin:
         with open(path) as f:
             sc = yaml.safe_load(f) or {}
         self._apply_overrides(sc, reset=True)
+        if 'p_tunnel' not in (sc.get('map') or {}):     # 시나리오 파일은 예전 맵 그대로 (터널 확률은 앱 기본값에만)
+            self.params.p_tunnel = 1.0
         if 'seed' in (sc.get('map') or {}):
             self.rand_map = False
         if 'seed' in (sc.get('scenario') or {}):
@@ -152,7 +157,7 @@ class CondMixin:
         dice = ' (랜덤)'
         rows = [
             ('road', '맵', f'시드 {p.seed}{dice if self.rand_map else ""} · {p.length:.0f} m · {f"{p.lanes}차로" if p.lanes > 0 else "차로 랜덤"} · '
-                          f'{p.design_speed} km/h · 터널 ≤{p.tunnels} · 차선 불량 {p.wear:.0%}'),
+                          f'{p.design_speed} km/h · 터널 ≤{p.tunnels}{f" ({p.p_tunnel:.0%})" if p.p_tunnel < 1 else ""} · 차선 불량 {p.wear:.0%}'),
             ('burst', '사고', f'{SIDE_KO.get(sp.side, sp.side)} · '
                               f'{"랜덤" if sp.lane < 0 else f"{sp.lane + 1}차로"} · '
                               f'{WHERE_KO.get(sp.accident_where, sp.accident_where)} · '

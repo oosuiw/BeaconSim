@@ -95,7 +95,7 @@ def lane_lines(lgt, s_b, T_ws):
 def rand_cfg(base, rng, seed):
     cfg = copy.deepcopy(base)
     m = cfg['map']
-    m.update(seed=int(seed), length=2500.0, lanes=int(rng.choice([1, 2, 3, 4, 5, 6], p=[0.05, 0.35, 0.3, 0.17, 0.08, 0.05])),
+    m.update(p_tunnel=1.0, seed=int(seed), length=2500.0, lanes=int(rng.choice([1, 2, 3, 4, 5, 6], p=[0.05, 0.35, 0.3, 0.17, 0.08, 0.05])),
              design_speed=int(rng.choice([80, 100, 120], p=[0.25, 0.4, 0.35])), tunnels=int(rng.integers(0, 3)),
              gantries=int(rng.integers(0, 4)), grade_max=float(rng.uniform(0.02, 0.06)),
              wear=float(rng.uniform(0.0, 0.7)), paint_var=float(rng.uniform(0.2, 1.5)), lane_width=float(rng.uniform(3.0, 3.7) if rng.random() < 0.85 else rng.uniform(2.5, 3.0)),

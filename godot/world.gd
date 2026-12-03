@@ -11,6 +11,7 @@ var dyn: Node3D
 var static_meshes: Array = []   # [MeshInstance3D, 분류, 기본색]
 var street_head_mat: StandardMaterial3D
 static var noise_cache := {}
+var noise_pending: Array = []             # 아직 1×1 인 새 노이즈 텍스처 (_finish_noise 가 실제 크기로 병렬 생성)
 ## 카메라 정답 라벨: 모든 물체의 복제본을 레이어 7(64)에 라벨 번호 색으로 (조명·안개 없음). 정답 카메라만 이 레이어를 본다.
 const LABEL_LAYER := 64
 const LABEL_STEP := 20.0                 # 라벨 번호 → 색 값 (R = 번호 x 20 / 255), 읽을 때 반올림
@@ -93,6 +94,11 @@ func load_scene(scene_json: String) -> bool:
 	var paths := [str(info["vehicles_glb"])]
 	if not reuse:
 		paths.append(str(info["static_glb"]))
+		var rs = info.get("roadside", [])            # 도로변 실사 소품 glTF 도 같이 (메인 스레드에서 읽으면 약 1.7 s 멈춤)
+		if rs != null:
+			for e in rs:
+				if not paths.has(str(e["gltf"])):
+					paths.append(str(e["gltf"]))
 	if is_inside_tree():                     # 무거운 glb 읽기는 작업 스레드에서 (그동안 화면은 계속 그려짐)
 		await preload_glbs(paths)
 		t = tlog("glb 읽기(스레드)", t)
@@ -129,8 +135,11 @@ func load_scene(scene_json: String) -> bool:
 	for sm in static_meshes:                 # 노면 젖음 등 환경에 따라 재질만 바꿈
 		(sm[0] as MeshInstance3D).material_override = _mat(sm[1], sm[2], wet)
 	t = tlog("재질", t)
+	await _finish_noise()
+	t = tlog("노이즈 텍스처", t)
 	if is_inside_tree():
 		await get_tree().process_frame
+		t = tlog("첫 프레임 (셰이더·업로드)", t)
 	await _load_vehicles(str(info["vehicles_glb"]))
 	t = tlog("차량", t)
 	_build_env(info["env"])
@@ -214,6 +223,32 @@ func _noise_tex(freq: float, normal := false, lo := Color(0.35, 0.35, 0.35), hi 
 	noise_cache[key] = t
 	return t
 
+## 새 노이즈 텍스처를 병렬로 만들고 다 될 때까지 기다림.
+## NoiseTexture2D 는 처음 한 번은 메인 스레드에서 바로 만들고(동기) 그 뒤로는 자기 스레드에서 만든다 → 1×1 로 첫 생성을 넘긴 뒤
+## 1024 로 바꾸면 여러 장이 동시에 만들어짐 (예: 도색 마모 17장 직렬 3.7 s → 병렬). 결과 텍스처는 같다.
+func _finish_noise() -> void:
+	if noise_pending.is_empty():
+		return
+	var lst := noise_pending.duplicate()
+	noise_pending.clear()
+	if not is_inside_tree():                   # 트리 밖: 예전처럼 바로 (동기)
+		for t in lst:
+			t.width = 1024
+			t.height = 1024
+		return
+	await get_tree().process_frame             # 1×1 첫 생성(동기, 아주 짧음)이 이 프레임에 끝남
+	var waiting := {}
+	for t in lst:
+		t.width = 1024
+		t.height = 1024
+		waiting[t] = true
+	for t in lst:
+		var tt: NoiseTexture2D = t
+		tt.changed.connect(func(): waiting.erase(tt), CONNECT_ONE_SHOT)
+	var t0 := Time.get_ticks_msec()
+	while not waiting.is_empty() and Time.get_ticks_msec() - t0 < 30000:
+		await get_tree().process_frame
+
 ## 닳은 도색 무늬: 대부분 1 (도색 그대로), 군데군데 dark (아스팔트가 비침) — 덮는 비율 density, 얼룩 수십 cm + 잔 무늬
 func _wear_tex(density: float, dark: float, seed_: int) -> NoiseTexture2D:
 	var key := "wear|%.2f|%.2f|%d" % [density, dark, seed_]
@@ -225,8 +260,9 @@ func _wear_tex(density: float, dark: float, seed_: int) -> NoiseTexture2D:
 	n.frequency = 0.008                        # 얼룩 크기 수십 cm (카메라 5~20 m 에서 보임) + 잔 무늬 (옥타브)
 	n.fractal_octaves = 5
 	var t := NoiseTexture2D.new()
-	t.width = 1024
-	t.height = 1024
+	t.width = 1                                # 실제 크기(1024)는 _finish_noise 에서 (병렬 생성)
+	t.height = 1
+	noise_pending.append(t)
 	t.seamless = true
 	t.noise = n
 	var g := Gradient.new()                    # 노이즈 0~1 의 아래쪽 density 비율만 어둡게 (경계 부드럽게)
@@ -252,8 +288,9 @@ func _make_noise(freq: float, normal: bool, lo: Color, hi: Color, seed_: int) ->
 	n.frequency = freq
 	n.fractal_octaves = 5
 	var t := NoiseTexture2D.new()
-	t.width = 1024
-	t.height = 1024
+	t.width = 1                                # 실제 크기(1024)는 _finish_noise 에서 (병렬 생성)
+	t.height = 1
+	noise_pending.append(t)
 	t.seamless = true
 	t.noise = n
 	if normal:
@@ -492,7 +529,7 @@ func _build_roadside(d: Dictionary) -> void:
 	holder.name = "roadside"
 	static_root.add_child(holder)
 	for e in lst:
-		var src := _gltf_raw(str(e["gltf"]))
+		var src := _gltf(str(e["gltf"]))
 		if src == null:
 			continue
 		for a in e["xf"]:

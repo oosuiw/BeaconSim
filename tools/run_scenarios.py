@@ -47,6 +47,9 @@ def script_cmd(script, t):
 def run_one(sc, base, robot, ros=None, log=print):
     cfg = deep_merge(copy.deepcopy(base), {k: sc[k] for k in ('map', 'scenario', 'traffic', 'environment', 'gnss')
                                            if k in sc})
+    cfg['map'].setdefault('p_tunnel', 1.0)
+    if 'p_tunnel' not in (sc.get('map') or {}):       # 시나리오 파일은 예전 맵 그대로 (터널 확률은 앱 기본값에만)
+        cfg['map']['p_tunnel'] = 1.0
     cfg['faults'] = sc.get('faults', [])
     eng = SimEngine(cfg, robot, log=log)
     met = Metrics(eng)
