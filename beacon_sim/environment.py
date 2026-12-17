@@ -18,7 +18,7 @@ WEATHER_KO = {'clear': '맑음', 'rain': '비', 'fog': '안개', 'snow': '눈'}
 
 @dataclass
 class EnvParams:
-    seed: int = -1                 # -1 = 실행마다 랜덤
+    seed: int = -1                 # -1 = 시나리오 시드를 따름 (시나리오가 랜덤이면 환경도 랜덤)
     time_of_day: str = 'random'    # random | day | dusk | night
     weather: str = 'random'        # random | clear | rain | fog | snow
     intensity: float = -1.0        # 날씨 강도 0~1, -1 랜덤
@@ -102,8 +102,10 @@ class Env:
 
 
 def resolve(ep: EnvParams, fallback_seed=0) -> Env:
-    seed = ep.seed if ep.seed >= 0 else int(np.random.default_rng().integers(0, 2 ** 31 - 1))
-    rng = np.random.default_rng(seed * 2654435761 % (2 ** 32) + fallback_seed)
+    # 환경 시드 -1(기본) = 시나리오 시드를 그대로 씀: 시나리오 시드가 바뀌면 날씨·시간대도 바뀌고, 같은 시나리오 시드면 같은 환경 (재현)
+    fb = int(fallback_seed) if fallback_seed is not None and int(fallback_seed) >= 0 else int(np.random.default_rng().integers(0, 2 ** 31 - 1))
+    seed = int(ep.seed) if ep.seed >= 0 else fb
+    rng = np.random.default_rng(seed * 2654435761 % (2 ** 32) + fb)
     tod = ep.time_of_day
     if tod not in TIMES:
         r = rng.random()

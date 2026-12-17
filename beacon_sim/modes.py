@@ -37,8 +37,8 @@ WHERE_KO = {'random': '랜덤', 'open': '개활지', 'tunnel_entry': '터널 입
 SIDE_KO = {'random': '랜덤', 'down': '하행', 'up': '상행'}
 
 
-SETTINGS_VER = 5       # app.json 형식: 2 = 센서타워 자동 펴기 기본 켬, 3 = SCC 상용 범위 기본값, 4 = 도로변·도색 편차 기본값,
-                       #   5 = 맵 시드 랜덤 기본 켬
+SETTINGS_VER = 6       # app.json 형식: 2 = 센서타워 자동 펴기 기본 켬, 3 = SCC 상용 범위 기본값, 4 = 도로변·도색 편차 기본값,
+                       #   5 = 맵 시드 랜덤 기본 켬, 6 = 환경 시드 -1 (시나리오 시드를 따름)
 
 
 def migrate_settings(d):
@@ -58,6 +58,10 @@ def migrate_settings(d):
             d['params'].pop(k, None)                    # 예전 기본값(없음) 대신 sim.yaml 의 도로변·도색 편차
     if int(d.get('settings_ver', 0)) < 5:
         d['rand_map'] = True                         # 예전 기본값(꺼짐)이면 매번 같은 맵 (v0.6.x)
+    if int(d.get('settings_ver', 0)) < 6 and isinstance(d.get('env'), dict):
+        d['env']['seed'] = -1                        # 예전에 저장된 고정 환경 시드 (UI 에 없어 풀 수 없었음) → 시나리오 시드를 따름
+    if int(d.get('settings_ver', 0)) < 6:
+        d['rand_scn'] = True                         # 시드 칸을 건드리면 조용히 꺼지던 것 (v0.6.2 까지) → 다시 켬
     d['settings_ver'] = SETTINGS_VER
     return d
 

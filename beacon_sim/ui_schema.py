@@ -511,6 +511,8 @@ def set_value(be, key, v):
                 be.sparams.lane = min(be.sparams.lane, p.lanes - 1)
             return True
         if grp == 'scn' and name == 'seed':
+            if be.rand_scn and hasattr(be, 'toast'):              # 조용히 꺼지면 '랜덤인데 매번 같은 장면'으로 보임
+                be.toast(f'시나리오 시드를 {int(v)}(으)로 고정했습니다 — "재시작할 때마다 시나리오 시드 랜덤"을 껐습니다', 'warn')
             be.rand_scn = False
         if grp == 'cam':                                       # 카메라 영상 처리: 바로 반영 (같은 시드로 다시 뽑음)
             isp = getattr(be, 'isp', None)
